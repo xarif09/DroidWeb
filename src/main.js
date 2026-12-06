@@ -7,6 +7,7 @@ import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diff
 import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
 import { zipSync } from "fflate";
 import qrcode from "qrcode-generator";
+import { icon } from "./icons.js";
 import { initI18n, setLang, getLang, tr, missing } from "./i18n.js";
 const LOC = () => (getLang() === "en" ? "en-GB" : "th-TH");
 
@@ -65,13 +66,13 @@ async function guard(fn, btn) {
 }
 function needDev(el) {
   if (S.dev) return false;
-  el.innerHTML = `<div class="empty"><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging) หรือไปที่ <a href="#" data-go="wifi">เชื่อมต่อผ่าน Wi-Fi</a> ถ้าอยู่ในเครือข่ายเดียวกัน</p>
+  el.innerHTML = `<div class="empty"><div class="empty-ic">${icon("cable")}</div><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging) หรือไปที่ <a href="#" data-go="wifi">เชื่อมต่อผ่าน Wi-Fi</a> ถ้าอยู่ในเครือข่ายเดียวกัน</p>
     <p class="small">ใช้ได้กับ Chrome/Edge บน PC และ Chrome บนมือถือ Android (ต่อมือถืออีกเครื่องผ่านสาย OTG)</p></div>`;
   return true;
 }
 function needPkg(el) {
   if (S.pkg) return false;
-  el.innerHTML = `<div class="empty"><h3>ยังไม่ได้เลือกแอปเป้าหมาย</h3><p>ไปที่ <a href="#" data-go="re-start">1. เริ่มโปรเจกต์</a> หรือหน้า <a href="#" data-go="apps">แอป</a> แล้วกด “ตั้งเป็นเป้าหมาย”</p></div>`;
+  el.innerHTML = `<div class="empty"><div class="empty-ic">${icon("touch")}</div><h3>ยังไม่ได้เลือกแอปเป้าหมาย</h3><p>ไปที่ <a href="#" data-go="re-start">1. เริ่มโปรเจกต์</a> หรือหน้า <a href="#" data-go="apps">แอป</a> แล้วกด “ตั้งเป็นเป้าหมาย”</p></div>`;
   return true;
 }
 function log(kind, text) { if (S.project) addLog(S.project, kind, text); }
@@ -89,18 +90,24 @@ function setTarget(pkg) {
 // ---------------- navigation ----------------
 const NAV = [
   ["จัดการมือถือ", [
-    ["wifi", "เชื่อมต่อผ่าน Wi-Fi"], ["overview", "ภาพรวมเครื่อง"], ["screen", "หน้าจอ & Layout"], ["files", "ไฟล์"], ["apps", "แอป"], ["shell", "Shell"],
+    ["wifi", "เชื่อมต่อผ่าน Wi-Fi", "wifi"], ["overview", "ภาพรวมเครื่อง", "mobile"], ["screen", "หน้าจอ & Layout", "screen"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"], ["shell", "Shell", "terminal"],
   ]],
   ["RE Workbench", [
-    ["re-start", "1. เริ่มโปรเจกต์"], ["re-apk", "2. APK & Manifest"], ["re-dex", "3. ค้นในโค้ด (DEX)"],
-    ["re-logcat", "4. Logcat"], ["re-data", "5. ข้อมูลแอป ก่อน/หลัง"], ["re-net", "6. เครือข่าย"], ["re-spec", "7. สเปก & Checklist"],
+    ["re-start", "1. เริ่มโปรเจกต์", "rocket"], ["re-apk", "2. APK & Manifest", "pkg"], ["re-dex", "3. ค้นในโค้ด (DEX)", "search"],
+    ["re-logcat", "4. Logcat", "logcat"], ["re-data", "5. ข้อมูลแอป ก่อน/หลัง", "diff"], ["re-net", "6. เครือข่าย", "net"], ["re-spec", "7. สเปก & Checklist", "spec"],
   ]],
 ];
 
 function renderNav() {
   $("#nav").innerHTML = NAV.map(([g, items]) => `<div class="nav-group">${g}</div>` +
-    items.map(([id, label]) => `<a href="#${id}" class="${S.view === id ? "active" : ""}">${label}</a>`).join("")).join("");
+    items.map(([id, label, ic]) => `<a href="#${id}" class="${S.view === id ? "active" : ""}">${icon(ic)}<span>${label}</span></a>`).join("")).join("");
+  // แถบนำทางด้านล่าง (จอมือถือ): หน้าที่ใช้บ่อย + ปุ่มเปิดเมนูทั้งหมด
+  const inBar = BOTTOM.some(([id]) => id === S.view);
+  $("#bottomnav").innerHTML = BOTTOM.map(([id, label, ic]) => `<a href="#${id}" class="${S.view === id ? "active" : ""}"><span class="pill">${icon(ic)}</span><span>${label}</span></a>`).join("")
+    + `<a href="#" data-menu class="${inBar ? "" : "active"}"><span class="pill">${icon("menu")}</span><span>เมนู</span></a>`;
 }
+const BOTTOM = [["wifi", "Wi-Fi", "wifi"], ["overview", "เครื่อง", "mobile"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"]];
+const setDrawer = (open) => { $("#sidebar").classList.toggle("open", open); $("#scrim").classList.toggle("open", open); };
 function go(view) {
   S.stoppers.forEach((f) => f()); S.stoppers = [];
   S.view = view;
@@ -109,22 +116,25 @@ function go(view) {
   const el = $("#view");
   el.innerHTML = "";
   (VIEWS[view] || VIEWS.overview)(el);
-  $("#sidebar").classList.remove("open");
+  setDrawer(false);
+  window.scrollTo(0, 0);
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest("[data-go]");
   if (a) { e.preventDefault(); go(a.dataset.go); }
-  const n = e.target.closest("#nav a");
+  const m = e.target.closest("[data-menu]");
+  if (m) { e.preventDefault(); setDrawer(!$("#sidebar").classList.contains("open")); return; }
+  const n = e.target.closest("#nav a, #bottomnav a");
   if (n) { e.preventDefault(); go(n.getAttribute("href").slice(1)); }
 });
 
 function renderHeader() {
   const st = $("#conn");
   st.innerHTML = S.dev
-    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "wifi" ? "ok" : ""}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : "USB"}</span></span><button id="btn-disc" class="ghost">ตัดการเชื่อมต่อ</button>`
-    : `<span class="dot"></span><button id="btn-usb">เชื่อมต่อ USB</button>
-       <button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">Wi-Fi${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>`;
-  $("#target").innerHTML = S.pkg ? `เป้าหมาย: <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
+    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "wifi" ? "ok" : ""}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
+    : `<span class="dot"></span><button id="btn-usb">${icon("usb")}<span>เชื่อมต่อ USB</span></button>
+       <button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">${icon("wifi")}<span>Wi-Fi</span>${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>`;
+  $("#target").innerHTML = S.pkg ? `${icon("android")}<span>เป้าหมาย:</span> <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
   $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb, "usb"); }, e.target));
   $("#btn-wifi")?.addEventListener("click", () => go("wifi"));
   $("#lang").innerHTML = `<button class="${getLang() === "th" ? "on" : ""}" data-l="th">ไทย</button><button class="${getLang() === "en" ? "on" : ""}" data-l="en">EN</button>`;
@@ -1022,7 +1032,9 @@ VIEWS["re-spec"] = (el) => {
 if ("serviceWorker" in navigator && !import.meta.env.DEV) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
-$("#menu").onclick = () => $("#sidebar").classList.toggle("open");
+$("#menu").innerHTML = icon("menu");
+$("#menu").onclick = () => setDrawer(!$("#sidebar").classList.contains("open"));
+$("#scrim").onclick = () => setDrawer(false);
 if (LAN_PAGE) $("#warn").innerHTML = `หน้านี้เปิดผ่าน PC ในวง LAN — ใช้ได้เฉพาะการเชื่อมต่อผ่าน <b>Wi-Fi</b> (USB ต้องเปิดจาก https หรือ localhost)`;
 else if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอร์นี้ไม่รองรับ WebUSB — ใช้ <b>Chrome</b> หรือ <b>Edge</b> บน PC (ยังใช้หน้าวิเคราะห์ APK จากไฟล์ได้)`;
 initI18n(() => { renderHeader(); go(S.view); });

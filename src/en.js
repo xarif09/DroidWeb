@@ -205,6 +205,7 @@ export const DICT = {
   "assets/www หรือ assets/public — HTML + JS อ่านได้ตรง": "assets/www or assets/public — HTML + JS readable as is",
   "assemblies/*.dll — ILSpy หรือ dnSpyEx": "assemblies/*.dll — ILSpy or dnSpyEx",
   "ไม่มี .so": "no .so files",
+  "เครื่อง": "Device",
   "ยังไม่พบเครื่องที่เปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)": "No device accepting ADB over Wi-Fi (port 5555) found yet",
   "มือถือ Android ไม่เปิดพอร์ตนี้เอง แค่ต่อ Wi-Fi วงเดียวกันจึงยังสแกนไม่เจอ": "Android phones do not open this port by themselves, so being on the same Wi-Fi is not enough to be found",
   "ต้องเสียบสาย USB กับ PC หนึ่งครั้ง แล้วกด “เปิดโหมด Wi-Fi” ในการ์ดด้านล่าง และต้องทำใหม่ทุกครั้งที่รีบูตมือถือ": "Plug the phone into the PC by USB once and press “Enable Wi-Fi mode” in the card below; repeat after every phone reboot",
