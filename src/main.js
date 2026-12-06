@@ -188,6 +188,7 @@ VIEWS.wifi = (el) => {
 cd DroidWeb
 npm install
 npm start</pre>
+       <p class="small"><b>รัน helper แล้วแต่ยังไม่พบ?</b> ถ้า Chrome ถามสิทธิ์ “ค้นหาและเชื่อมต่ออุปกรณ์ในเครือข่ายภายใน” ให้กดอนุญาต หรือเปิด <a href="http://localhost:8765/#wifi">http://localhost:8765</a> แทน ซึ่งใช้ได้เสมอ</p>
        <p class="small muted">helper ฟังเฉพาะ <code>127.0.0.1:8765</code> รับคำขอเฉพาะจากหน้า DroidWeb และต่อได้เฉพาะ IP วงภายในที่พอร์ต ADB เท่านั้น</p>`}
     <div class="row"><button id="scan" ${S.scanning ? "disabled" : ""}>${S.scanning ? "กำลังสแกน…" : h ? "สแกนเครือข่ายอีกครั้ง" : "ตรวจหา helper อีกครั้ง"}</button>
     <label><input type="checkbox" id="auto" ${autoWifi() ? "checked" : ""}> เชื่อมต่ออัตโนมัติเมื่อพบเครื่องที่เคยต่อ</label></div></div>
