@@ -129,26 +129,8 @@ public class MainActivity extends Activity implements PairService.Listener {
 
     /** เครื่องนี้ยังไม่ได้เปิดตัวเลือกสำหรับนักพัฒนา: บอกวิธีเปิด แล้วพาไปหน้าเกี่ยวกับโทรศัพท์ */
     private void explainDeveloperOptions() {
-        String msg = L.t("มือถือเครื่องนี้ยังไม่ได้เปิด “ตัวเลือกสำหรับนักพัฒนา” ต้องเปิดก่อนหนึ่งครั้ง:
-
-"
-                + "1. กด “ไปที่เกี่ยวกับโทรศัพท์”
-"
-                + "2. แตะ “ข้อมูลซอฟต์แวร์” (Samsung) — ยี่ห้ออื่นข้ามข้อนี้
-"
-                + "3. แตะ “หมายเลขบิวด์” ติดกัน 7 ครั้ง แล้วใส่รหัสล็อกหน้าจอ
-"
-                + "4. กลับมาที่แอปนี้ แล้วกด “เริ่มจับคู่” อีกครั้ง",
-                "Developer options are not turned on for this phone yet. Turn them on once:
-
-"
-                + "1. Press “Go to About phone”
-"
-                + "2. Tap “Software information” (Samsung) — skip on other brands
-"
-                + "3. Tap “Build number” 7 times in a row, then enter your screen lock
-"
-                + "4. Come back to this app and press “Start pairing” again");
+        String msg = L.t("มือถือเครื่องนี้ยังไม่ได้เปิด “ตัวเลือกสำหรับนักพัฒนา” ต้องเปิดก่อนหนึ่งครั้ง:\n\n1. กด “ไปที่เกี่ยวกับโทรศัพท์”\n2. แตะ “ข้อมูลซอฟต์แวร์” (Samsung) — ยี่ห้ออื่นข้ามข้อนี้\n3. แตะ “หมายเลขบิวด์” ติดกัน 7 ครั้ง แล้วใส่รหัสล็อกหน้าจอ\n4. กลับมาที่แอปนี้ แล้วกด “เริ่มจับคู่” อีกครั้ง",
+                "Developer options are not turned on for this phone yet. Turn them on once:\n\n1. Press “Go to About phone”\n2. Tap “Software information” (Samsung) — skip on other brands\n3. Tap “Build number” 7 times in a row, then enter your screen lock\n4. Come back to this app and press “Start pairing” again");
         status.setText(msg);
         new AlertDialog.Builder(this)
                 .setTitle(L.t("ต้องเปิดตัวเลือกสำหรับนักพัฒนาก่อน", "Turn on Developer options first"))
