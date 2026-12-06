@@ -78,8 +78,8 @@ function qrCard() {
 }
 function needDev(el) {
   if (S.dev) return false;
-  el.innerHTML = `<div class="empty"><div class="empty-ic">${icon("cable")}</div><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging) หรือไปที่ <a href="#" data-go="wifi">เชื่อมต่อผ่าน Wi-Fi</a> ถ้าอยู่ในเครือข่ายเดียวกัน</p>
-    <p class="small">ใช้ได้กับ Chrome/Edge บน PC และ Chrome บนมือถือ Android (ต่อมือถืออีกเครื่องผ่านสาย OTG)</p></div>${qrCard()}`;
+  el.innerHTML = `${qrCard()}<div class="empty"><div class="empty-ic">${icon("cable")}</div><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging) หรือไปที่ <a href="#" data-go="wifi">เชื่อมต่อผ่าน Wi-Fi</a> ถ้าอยู่ในเครือข่ายเดียวกัน</p>
+    <p class="small">ใช้ได้กับ Chrome/Edge บน PC และ Chrome บนมือถือ Android (ต่อมือถืออีกเครื่องผ่านสาย OTG)</p></div>`;
   return true;
 }
 function needPkg(el) {
@@ -245,7 +245,8 @@ async function pollPeers() {
 
 VIEWS.wifi = (el) => {
   if (S.helper?.needCode) {
-    el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2><div class="card"><h3>ใส่รหัสเข้าใช้</h3>
+    el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>
+  <div class="card"><h3>ใส่รหัสเข้าใช้</h3>
       <p>ดูรหัส 6 หลักในหน้าต่างที่รัน <code>npm run lan</code> บน PC (รหัสเปลี่ยนทุกครั้งที่เริ่มใหม่)</p>
       <div class="row"><input id="code" inputmode="numeric" maxlength="6" placeholder="รหัส 6 หลัก" style="width:10em"><button id="codeok">ยืนยัน</button></div></div>`;
     $("#codeok").onclick = () => { setHelperCode($("#code").value); detectLan(); };
@@ -257,7 +258,7 @@ VIEWS.wifi = (el) => {
   for (const p of S.peers) if (!rows.some((d) => d.host === p.ip)) rows.push({ host: p.ip, port: 5555, kind: "peer", os: p.os });
   if (h && !LAN_PAGE && h.lan) { const t = setInterval(pollPeers, 3000); S.stoppers.push(() => clearInterval(t)); if (!S.peers.length) pollPeers(); }
   for (const k of known.list()) if (!rows.some((d) => d.host === k.host && d.port === k.port)) rows.push({ ...k, kind: "offline" });
-  el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>
+  el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>${qrCard()}
   ${me ? `<div class="card"><h3>มือถือเครื่องนี้</h3>
     <p>PC “${esc(me.hostname)}” เห็นเครื่องนี้แล้วที่ <code>${esc(me.ip)}</code> ${me.adb ? '<span class="tag ok">ADB ผ่าน Wi-Fi เปิดอยู่</span>' : '<span class="tag warn">ADB ผ่าน Wi-Fi ยังปิด</span>'}</p>
     ${me.adb ? `<p class="small muted">หน้า Wi-Fi บน PC จะเชื่อมต่อเครื่องนี้ให้เอง (กด “อนุญาต” บนมือถือเมื่อมีหน้าต่างถาม) หรือจะควบคุมเครื่องนี้จากหน้านี้เลยก็ได้</p>
@@ -306,7 +307,6 @@ npm start</pre>
       <div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>ชนิด</th><th>IP</th><th>ชื่อเครื่อง</th><th>ผู้ผลิต / MAC</th><th>สถานะ ADB</th></tr></thead><tbody>${netRows()}</tbody></table></div>
       <p class="muted small">ชนิดเป็นการคาดเดาจากชื่อเครื่อง ผู้ผลิต และบริการที่อุปกรณ์ประกาศ · มือถือรุ่นใหม่ใช้ MAC แบบสุ่ม จึงบอกยี่ห้อจาก MAC ไม่ได้ · การพบเครื่องไม่ได้แปลว่าควบคุมได้ ต้องเปิด ADB ก่อน</p></details>` : ""}
     <div class="row"><input id="mh" placeholder="IP ของมือถือ เช่น 192.168.1.23" style="flex:1"><input id="mp" value="5555" size="5"><button id="mc" class="ghost" ${h ? "" : "disabled"}>เชื่อมต่อด้วย IP</button></div></div>
-  ${qrCard()}
   ${h ? `<div class="card"><h3>จับคู่แบบไร้สาย — ไม่ต้องใช้สาย (Android 11 ขึ้นไป)</h3>
     <ol class="steps"><li>บนมือถือ: ตั้งค่า → ตัวเลือกสำหรับนักพัฒนา → เปิด <b>การแก้ไขข้อบกพร่องแบบไร้สาย</b> (Wireless debugging)</li>
     <li>แตะ <b>จับคู่อุปกรณ์ด้วยรหัสการจับคู่</b> แล้วเปิดหน้านั้นค้างไว้ จะเห็น IP พอร์ต และรหัส 6 หลัก</li>
