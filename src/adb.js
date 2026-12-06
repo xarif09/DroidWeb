@@ -48,7 +48,7 @@ function createWsConnection(url) {
 
     ws.onmessage = (e) => append(new Uint8Array(e.data));
     ws.onclose = () => { closed = true; if (waiter) { const w = waiter; waiter = null; w(); } };
-    ws.onerror = () => reject(new Error("ต่อ bridge ไม่ได้ ตรวจว่ารัน `npm start` อยู่และ emulator เปิดแล้ว"));
+    ws.onerror = () => reject(new Error("ต่อ helper บน PC ไม่ได้ ตรวจว่ารัน `npm start` อยู่"));
     ws.onopen = () => {
       const readable = new ReadableStream({
         async pull(controller) {
@@ -101,14 +101,37 @@ export async function connectUsb() {
   return authenticate(device.serial, connection);
 }
 
-export async function connectEmulator(port = 5555) {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const conn = await createWsConnection(`${proto}://${location.host}/bridge?port=${port}`);
+// ---------- helper บน PC (server.js) สำหรับ Wi-Fi / emulator ----------
+const LOCAL_PAGE = /^(localhost|127.0.0.1|[::1])$/.test(location.hostname);
+/** ที่อยู่ของ helper: ถ้าหน้านี้เสิร์ฟจาก helper เองใช้ origin เดิม ไม่งั้นลองที่ 127.0.0.1:8765 ของเครื่องนี้ */
+export const HELPER_BASE = LOCAL_PAGE ? location.origin : "http://127.0.0.1:8765";
+
+async function helperGet(path, timeoutMs) {
+  const r = await fetch(HELPER_BASE + path, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+  if (!r.ok) throw new Error("helper ตอบ " + r.status);
+  return r.json();
+}
+/** คืนข้อมูล helper หรือ null ถ้าไม่ได้รันอยู่ */
+export async function helperStatus() {
   try {
-    return await authenticate(`emulator-${port - 1}`, conn);
+    const s = await helperGet("/api/status", 1500);
+    return s.app === "droidweb-helper" ? s : null;
+  } catch { return null; }
+}
+/** สแกนหาเครื่องที่เปิด ADB ผ่าน Wi-Fi ในวง LAN เดียวกับ PC + emulator */
+export async function scanLan(port = 5555) {
+  return helperGet("/api/scan?port=" + port, 20000);
+}
+
+/** เชื่อมต่อ adbd ผ่าน TCP (Wi-Fi หรือ emulator) โดยให้ helper เป็นสะพาน */
+export async function connectTcp(host, port = 5555) {
+  const ws = HELPER_BASE.replace(/^http/, "ws");
+  const conn = await createWsConnection(`${ws}/bridge?host=${encodeURIComponent(host)}&port=${port}`);
+  try {
+    return await authenticate(`${host}:${port}`, conn);
   } catch (e) {
     if (/closed/i.test(String(e?.message))) {
-      throw new Error(`ต่อ emulator ที่พอร์ต ${port} ไม่ได้ — ตรวจว่า emulator เปิดอยู่ และปิด adb server ก่อน (adb kill-server) เพราะ adb server จะจองการเชื่อมต่อไว้`);
+      throw new Error(`ต่อ ${host}:${port} ไม่ได้ — ตรวจว่าเครื่องเปิด ADB ผ่าน Wi-Fi อยู่ และไม่มี adb server ตัวอื่นจองการเชื่อมต่อ (adb kill-server)`);
     }
     throw e;
   }

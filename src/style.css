@@ -121,3 +121,5 @@ pre.code { background: var(--code); padding: 10px; border-radius: 8px; overflow:
   nav#sidebar.open { transform: none; }
   main { padding: 16px; }
 }
+
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }

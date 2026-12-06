@@ -1,5 +1,5 @@
 import "./style.css";
-import { connectUsb, connectEmulator, Device, webUsbSupported, q } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, scanLan, Device, webUsbSupported, q } from "./adb.js";
 import { unzipApk, parseAxml, summarizeManifest, axmlToText, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
 import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diffDb, openDb, dbTables } from "./data.js";
 import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
@@ -14,11 +14,24 @@ const S = {
   snaps: [],
   view: "overview",
   stoppers: [],     // ฟังก์ชันหยุดงานเบื้องหลังเมื่อเปลี่ยนหน้า
+  helper: null,     // ข้อมูล helper บน PC (null = ไม่พบ)
+  lan: [],          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
+  scanning: false,
+  via: null,        // "usb" | "wifi"
 };
+const known = {
+  list: () => { try { return JSON.parse(localStorage.getItem("droidweb.known") || "[]"); } catch { return []; } },
+  save(host, port, name) {
+    const l = known.list().filter((k) => !(k.host === host && k.port === port));
+    l.unshift({ host, port, name });
+    try { localStorage.setItem("droidweb.known", JSON.stringify(l.slice(0, 20))); } catch {}
+  },
+  remove(host, port) { try { localStorage.setItem("droidweb.known", JSON.stringify(known.list().filter((k) => !(k.host === host && k.port === port)))); } catch {} },
+  find: (host, port) => known.list().find((k) => k.host === host && k.port === port),
+};
+const autoWifi = () => localStorage.getItem("droidweb.autowifi") !== "0";
 if (S.pkg) S.project = getProject(S.pkg);
 
-// emulator ต้องใช้ bridge ใน server.js จึงมีเฉพาะตอนรันบน PC (localhost)
-const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
 // ---------------- helpers ----------------
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -47,7 +60,7 @@ async function guard(fn, btn) {
 }
 function needDev(el) {
   if (S.dev) return false;
-  el.innerHTML = `<div class="empty"><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging)${LOCAL ? " หรือ <b>Emulator</b>" : ""}</p>
+  el.innerHTML = `<div class="empty"><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging) หรือไปที่ <a href="#" data-go="wifi">เชื่อมต่อผ่าน Wi-Fi</a> ถ้าอยู่ในเครือข่ายเดียวกัน</p>
     <p class="small">ใช้ได้กับ Chrome/Edge บน PC และ Chrome บนมือถือ Android (ต่อมือถืออีกเครื่องผ่านสาย OTG)</p></div>`;
   return true;
 }
@@ -71,7 +84,7 @@ function setTarget(pkg) {
 // ---------------- navigation ----------------
 const NAV = [
   ["จัดการมือถือ", [
-    ["overview", "ภาพรวมเครื่อง"], ["screen", "หน้าจอ & Layout"], ["files", "ไฟล์"], ["apps", "แอป"], ["shell", "Shell"],
+    ["wifi", "เชื่อมต่อผ่าน Wi-Fi"], ["overview", "ภาพรวมเครื่อง"], ["screen", "หน้าจอ & Layout"], ["files", "ไฟล์"], ["apps", "แอป"], ["shell", "Shell"],
   ]],
   ["RE Workbench", [
     ["re-start", "1. เริ่มโปรเจกต์"], ["re-apk", "2. APK & Manifest"], ["re-dex", "3. ค้นในโค้ด (DEX)"],
@@ -103,19 +116,21 @@ document.addEventListener("click", (e) => {
 function renderHeader() {
   const st = $("#conn");
   st.innerHTML = S.dev
-    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)}</span><button id="btn-disc" class="ghost">ตัดการเชื่อมต่อ</button>`
+    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "wifi" ? "ok" : ""}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : "USB"}</span></span><button id="btn-disc" class="ghost">ตัดการเชื่อมต่อ</button>`
     : `<span class="dot"></span><button id="btn-usb">เชื่อมต่อ USB</button>
-       ${LOCAL ? `<span class="emu"><input id="emu-port" value="5555" size="5" title="พอร์ต adb ของ emulator (5555, 5557, …)"><button id="btn-emu" class="ghost">Emulator</button></span>` : ""}`;
+       <button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">Wi-Fi${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>`;
   $("#target").innerHTML = S.pkg ? `เป้าหมาย: <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
-  $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb); }, e.target));
-  $("#btn-emu")?.addEventListener("click", (e) => guard(async () => onConnected(await connectEmulator(+$("#emu-port").value || 5555)), e.target));
+  $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb, "usb"); }, e.target));
+  $("#btn-wifi")?.addEventListener("click", () => go("wifi"));
   $("#btn-disc")?.addEventListener("click", async () => { await S.dev?.close(); });
 }
 
-async function onConnected(adb) {
+async function onConnected(adb, via) {
   S.dev = new Device(adb);
+  S.via = via;
   try { S.devName = `${await S.dev.getProp("ro.product.manufacturer")} ${await S.dev.getProp("ro.product.model")}`; } catch { S.devName = adb.serial; }
-  toast("เชื่อมต่อแล้ว: " + S.devName, "ok");
+  if (via === "wifi") { const [h, p] = adb.serial.split(":"); known.save(h, +p, S.devName); }
+  toast("เชื่อมต่อแล้ว: " + S.devName + (via === "wifi" ? " (Wi-Fi)" : ""), "ok");
   adb.disconnected.then(() => {
     if (S.dev?.adb !== adb) return;
     S.dev = null;
@@ -129,6 +144,83 @@ async function onConnected(adb) {
 
 // ================= VIEWS =================
 const VIEWS = {};
+
+// ---------- Wi-Fi / เครือข่ายเดียวกัน ----------
+async function connectWifi(host, port) {
+  if (S.dev) await S.dev.close();
+  toast(`กำลังต่อ ${host}:${port} … ถ้าเป็นครั้งแรก ให้กด “อนุญาต” บนมือถือ`);
+  await onConnected(await connectTcp(host, port), "wifi");
+}
+
+/** ตรวจ helper แล้วสแกนหาเครื่องในเครือข่ายเดียวกัน; ถ้าเจอเครื่องที่เคยต่อไว้และเปิด auto จะต่อให้เลย */
+async function detectLan({ auto = false, quiet = false } = {}) {
+  if (S.scanning) return;
+  S.scanning = true;
+  if (S.view === "wifi") go("wifi");
+  try {
+    S.helper = await helperStatus();
+    if (!S.helper) { S.lan = []; return; }
+    const r = await scanLan(5555);
+    S.lan = r.devices;
+    renderHeader();
+    if (!S.lan.length || S.dev) return;
+    const hit = S.lan.find((d) => known.find(d.host, d.port));
+    if (auto && hit && autoWifi()) {
+      try { await connectWifi(hit.host, hit.port); } catch (e) { toast(e.message, "error"); }
+    } else if (!quiet) {
+      toast(`พบ ${S.lan.length} เครื่องในเครือข่ายเดียวกัน — กดปุ่ม Wi-Fi เพื่อเชื่อมต่อ`, "ok");
+    }
+  } catch (e) { console.warn(e); }
+  finally { S.scanning = false; if (S.view === "wifi") go("wifi"); }
+}
+
+VIEWS.wifi = (el) => {
+  const h = S.helper;
+  const rows = [...S.lan];
+  for (const k of known.list()) if (!rows.some((d) => d.host === k.host && d.port === k.port)) rows.push({ ...k, kind: "offline" });
+  el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>
+  <div class="card">${h
+    ? `<b>พบ DroidWeb helper บน PC “${esc(h.hostname)}”</b> <span class="tag ok">พร้อม</span>
+       <p class="small muted">เครือข่ายของ PC: ${h.interfaces.map((i) => `${esc(i.name)} <code>${esc(i.address)}</code>`).join(" · ") || "ไม่พบการ์ดเครือข่ายภายใน"}</p>`
+    : `<h3>ไม่พบ helper บนเครื่องนี้</h3>
+       <p>เบราว์เซอร์เปิดการเชื่อมต่อ TCP ไปหามือถือเองไม่ได้ จึงต้องมีตัวช่วยเล็ก ๆ รันบน PC เครื่องที่เปิดหน้านี้ (ใช้ร่วมกับเว็บออนไลน์ได้):</p>
+       <pre class="code">git clone https://github.com/xarif09/DroidWeb
+cd DroidWeb
+npm install
+npm start</pre>
+       <p class="small muted">helper ฟังเฉพาะ <code>127.0.0.1:8765</code> รับคำขอเฉพาะจากหน้า DroidWeb และต่อได้เฉพาะ IP วงภายในที่พอร์ต ADB เท่านั้น</p>`}
+    <div class="row"><button id="scan" ${S.scanning ? "disabled" : ""}>${S.scanning ? "กำลังสแกน…" : h ? "สแกนเครือข่ายอีกครั้ง" : "ตรวจหา helper อีกครั้ง"}</button>
+    <label><input type="checkbox" id="auto" ${autoWifi() ? "checked" : ""}> เชื่อมต่ออัตโนมัติเมื่อพบเครื่องที่เคยต่อ</label></div></div>
+  <div class="card"><h3>เครื่องในเครือข่ายเดียวกัน</h3>
+    ${rows.length ? `<table class="tbl"><tbody>${rows.map((d) => { const k = known.find(d.host, d.port); return `<tr>
+      <td><b>${esc(k?.name || (d.kind === "emulator" ? "Emulator" : "อุปกรณ์ Android"))}</b> <code>${esc(d.host)}:${d.port}</code>
+      ${d.kind === "offline" ? '<span class="tag">ไม่พบตอนนี้</span>' : d.kind === "emulator" ? '<span class="tag">emulator บน PC</span>' : '<span class="tag ok">ออนไลน์</span>'}${k ? ' <span class="tag">เคยเชื่อมต่อ</span>' : ""}</td>
+      <td class="right nowrap"><button class="sm" data-h="${esc(d.host)}" data-p="${d.port}" ${h ? "" : "disabled"}>เชื่อมต่อ</button>${k ? `<button class="ghost sm" data-fh="${esc(d.host)}" data-fp="${d.port}">ลืม</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`
+      : `<p class="muted">${h ? "ยังไม่พบเครื่องที่เปิด ADB ผ่าน Wi-Fi (พอร์ต 5555) — เปิดโหมด Wi-Fi ให้มือถือก่อนตามการ์ดด้านล่าง" : "ต้องมี helper ก่อนจึงจะสแกนได้"}</p>`}
+    <div class="row"><input id="mh" placeholder="IP ของมือถือ เช่น 192.168.1.23" style="flex:1"><input id="mp" value="5555" size="5"><button id="mc" class="ghost" ${h ? "" : "disabled"}>เชื่อมต่อด้วย IP</button></div></div>
+  <div class="card"><h3>เปิดโหมด Wi-Fi ให้มือถือ (ทำครั้งแรกผ่านสาย USB)</h3>
+    <ol class="steps"><li>เชื่อมต่อมือถือด้วย <b>USB</b> ก่อน และให้มือถือต่อ Wi-Fi วงเดียวกับ PC</li>
+    <li>กดปุ่มด้านล่าง → มือถือจะเปิดรับ ADB ที่พอร์ต 5555</li><li>ถอดสาย แล้วกด “เชื่อมต่อ” ในรายการด้านบน</li></ol>
+    <div class="row"><button id="tcpip" ${S.dev && S.via === "usb" ? "" : "disabled"}>เปิดโหมด Wi-Fi (adb tcpip 5555)</button>
+    <button id="tcpoff" class="ghost" ${S.dev ? "" : "disabled"}>ปิดโหมด Wi-Fi ของเครื่องนี้</button></div>
+    <p class="muted small">โหมดนี้จะปิดเองเมื่อรีบูตมือถือ ต้องเสียบสายเปิดใหม่ · อุปกรณ์อื่นในวง Wi-Fi เดียวกันจะขอเชื่อมต่อได้ (มือถือจะถามอนุญาตกับคอมพิวเตอร์ที่ไม่เคยต่อ) จึงควรเปิดเฉพาะในเครือข่ายที่ไว้ใจ และปิดเมื่อเลิกใช้ · “Wireless debugging” แบบจับคู่ด้วยรหัสของ Android 11+ ยังไม่รองรับ</p></div>`;
+  $("#scan").onclick = () => detectLan();
+  $("#auto").onchange = (e) => localStorage.setItem("droidweb.autowifi", e.target.checked ? "1" : "0");
+  el.querySelectorAll("[data-h]").forEach((b) => (b.onclick = () => guard(() => connectWifi(b.dataset.h, +b.dataset.p), b)));
+  el.querySelectorAll("[data-fh]").forEach((b) => (b.onclick = () => { known.remove(b.dataset.fh, +b.dataset.fp); go("wifi"); }));
+  $("#mc").onclick = (e) => { const host = $("#mh").value.trim(); if (host) guard(() => connectWifi(host, +$("#mp").value || 5555), e.target); };
+  $("#tcpip").onclick = (e) => guard(async () => {
+    const d = S.dev;
+    const ip = ((await d.sh("ip -f inet addr show wlan0")).match(/inet ([\d.]+)/) || [])[1];
+    if (!ip) throw new Error("มือถือยังไม่ได้ต่อ Wi-Fi — ต่อ Wi-Fi วงเดียวกับ PC ก่อน");
+    known.save(ip, 5555, S.devName);
+    await d.adb.tcpip.setPort(5555).catch(() => {});
+    toast(`เปิดโหมด Wi-Fi แล้วที่ ${ip}:5555 — ถอดสายแล้วกด “เชื่อมต่อ”`, "ok");
+    await sleep(2500);
+    detectLan({ quiet: true });
+  }, e.target);
+  $("#tcpoff").onclick = (e) => confirm("ปิด ADB ผ่าน Wi-Fi ของเครื่องนี้? (การเชื่อมต่อ Wi-Fi จะหลุด)") && guard(async () => { await S.dev.adb.tcpip.disable().catch(() => {}); toast("ปิดโหมด Wi-Fi แล้ว"); }, e.target);
+};
 
 // ---------- ภาพรวม ----------
 VIEWS.overview = async (el) => {
@@ -841,4 +933,5 @@ $("#menu").onclick = () => $("#sidebar").classList.toggle("open");
 if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอร์นี้ไม่รองรับ WebUSB — ใช้ <b>Chrome</b> หรือ <b>Edge</b> บน PC (ยังใช้หน้าวิเคราะห์ APK จากไฟล์ได้)`;
 renderHeader();
 go(location.hash.slice(1) || "overview");
+detectLan({ auto: true });
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });
