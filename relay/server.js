@@ -1,0 +1,204 @@
+// DroidWeb relay — ตัวกลางให้เบราว์เซอร์ (DroidWeb) กับมือถือ (DroidWeb Helper) ที่อยู่คนละเครือข่ายต่อถึงกัน
+// ทั้งสองฝั่ง "ต่อออก" มาหา relay นี้ด้วย WebSocket แล้ว relay ส่งต่อข้อมูล ADB ดิบระหว่างกัน
+// relay ไม่ถอดรหัสหรือเก็บข้อมูล ADB และไม่รู้กุญแจ ADB ของใคร (มือถือยังถาม "อนุญาตการแก้ไขข้อบกพร่อง" ตามปกติ)
+//
+// ตั้งค่าด้วยตัวแปรแวดล้อม:
+//   RELAY_KEY   (จำเป็น) รหัสลับสำหรับออก "ห้อง" ใหม่ — เฉพาะเจ้าของเท่านั้นที่ควรรู้
+//   RELAY_HOST  ที่อยู่ที่จะฟัง (ค่าเริ่มต้น 127.0.0.1 — ให้ reverse proxy/Funnel เป็นคนเปิดออกภายนอก)
+//   RELAY_PORT  พอร์ต (ค่าเริ่มต้น 8770)
+//
+// เส้นทาง (ดูเฉพาะส่วนท้ายของ path จึงวางหลัง prefix ใดก็ได้ เช่น /droidweb/...):
+//   GET  .../health                 ตรวจว่า relay ทำงาน
+//   GET  .../new?key=K              ออก token ของห้องใหม่ (ต้องมี RELAY_KEY)
+//   WS   .../watch?room=T           เบราว์เซอร์: รับสถานะว่ามือถือออนไลน์หรือไม่ (ข้อความ JSON)
+//   WS   .../device?room=T&name=N   มือถือ: ช่องควบคุม รับคำสั่ง {type:"open",conn}
+//   WS   .../client?room=T          เบราว์เซอร์: ช่องข้อมูล ADB หนึ่งการเชื่อมต่อ
+//   WS   .../data?room=T&conn=C     มือถือ: ช่องข้อมูล ADB ที่จับคู่กับ client ข้างบน
+import http from "node:http";
+import crypto from "node:crypto";
+import { WebSocketServer } from "ws";
+
+const VERSION = 1;
+const KEY = process.env.RELAY_KEY || "";
+const HOST = process.env.RELAY_HOST || "127.0.0.1";
+const PORT = +(process.env.RELAY_PORT || 8770);
+if (KEY.length < 16) {
+  console.error("ต้องตั้ง RELAY_KEY (อย่างน้อย 16 ตัวอักษร) ก่อนเริ่ม relay");
+  process.exit(1);
+}
+
+const MAX_ROOMS = 200;            // ห้องที่มีคนต่ออยู่พร้อมกัน
+const MAX_CLIENTS_PER_ROOM = 8;   // การเชื่อมต่อ ADB พร้อมกันต่อหนึ่งมือถือ
+const MAX_PAYLOAD = 4 * 1024 * 1024;
+const HIGH_WATER = 2 * 1024 * 1024;
+const OPEN_TIMEOUT_MS = 12000;    // รอให้มือถือเปิดช่องข้อมูล
+const PING_MS = 25000;
+
+const b64u = (buf) => Buffer.from(buf).toString("base64url");
+const sign = (id) => b64u(crypto.createHmac("sha256", KEY).update("room:" + id).digest().subarray(0, 16));
+const newToken = () => { const id = b64u(crypto.randomBytes(16)); return `${id}.${sign(id)}`; };
+/** token ถูกต้องเมื่อ relay นี้เป็นผู้ออก (ตรวจด้วย HMAC จึงไม่ต้องเก็บรายการห้อง และใช้ต่อได้หลัง relay เริ่มใหม่) */
+function roomOf(token) {
+  const m = /^([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{22})$/.exec(token || "");
+  if (!m) return null;
+  const a = Buffer.from(m[2]), b = Buffer.from(sign(m[1]));
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? m[1] : null;
+}
+const safeEq = (x, y) => { const a = Buffer.from(String(x)), b = Buffer.from(String(y)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+
+// ---------- กันเดารหัส ----------
+const fails = new Map(); // ip -> [เวลา]
+const ipOf = (req) => String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+function locked(ip) {
+  const now = Date.now();
+  const list = (fails.get(ip) || []).filter((t) => now - t < 5 * 60000);
+  fails.set(ip, list);
+  return list.length >= 10;
+}
+const fail = (ip) => fails.set(ip, [...(fails.get(ip) || []), Date.now()]);
+setInterval(() => { const now = Date.now(); for (const [ip, l] of fails) if (!l.some((t) => now - t < 5 * 60000)) fails.delete(ip); }, 60000).unref();
+
+// ---------- ห้อง ----------
+/** id -> { device: ws|null, name, watchers:Set<ws>, pending: Map<conn,{client,timer,queue}>, pairs: number } */
+const rooms = new Map();
+function room(id, create) {
+  let r = rooms.get(id);
+  if (!r && create) {
+    if (rooms.size >= MAX_ROOMS) return null;
+    r = { device: null, name: "", watchers: new Set(), pending: new Map(), pairs: 0 };
+    rooms.set(id, r);
+  }
+  return r;
+}
+function gc(id) {
+  const r = rooms.get(id);
+  if (r && !r.device && !r.watchers.size && !r.pending.size && !r.pairs) rooms.delete(id);
+}
+const send = (ws, obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
+const presence = (r) => { for (const w of r.watchers) send(w, { type: "device", online: !!r.device, name: r.name }); };
+
+/** ส่งต่อข้อมูลสองทางระหว่าง a กับ b พร้อมชะลอฝั่งที่ส่งเร็วเกินอีกฝั่งรับทัน */
+function pipe(a, b, done) {
+  const one = (src, dst) => {
+    src.on("message", (data, isBinary) => {
+      if (dst.readyState !== 1) return;
+      dst.send(data, { binary: isBinary });
+      if (dst.bufferedAmount > HIGH_WATER) {
+        src.pause();
+        const t = setInterval(() => {
+          if (dst.readyState !== 1 || dst.bufferedAmount < HIGH_WATER / 4) { clearInterval(t); if (src.readyState === 1) src.resume(); }
+        }, 20);
+      }
+    });
+  };
+  one(a, b); one(b, a);
+  let closed = false;
+  const end = () => { if (closed) return; closed = true; try { a.close(); } catch {} try { b.close(); } catch {} done(); };
+  a.on("close", end); b.on("close", end); a.on("error", end); b.on("error", end);
+}
+
+// ---------- HTTP ----------
+const cors = { "access-control-allow-origin": "*", "cache-control": "no-store", "content-type": "application/json; charset=utf-8" };
+const last = (pathname) => pathname.replace(/\/+$/, "").split("/").pop();
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, "http://x");
+  const what = last(url.pathname);
+  if (req.method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-headers": "*" }).end(); return; }
+  if (what === "health") { res.writeHead(200, cors).end(JSON.stringify({ app: "droidweb-relay", version: VERSION })); return; }
+  if (what === "new") {
+    const ip = ipOf(req);
+    if (locked(ip)) { res.writeHead(429, cors).end(JSON.stringify({ error: "ลองผิดหลายครั้งเกินไป รอ 5 นาที" })); return; }
+    if (!safeEq(url.searchParams.get("key") || "", KEY)) { fail(ip); res.writeHead(401, cors).end(JSON.stringify({ error: "รหัส relay ไม่ถูกต้อง" })); return; }
+    res.writeHead(200, cors).end(JSON.stringify({ room: newToken() }));
+    return;
+  }
+  res.writeHead(404, cors).end(JSON.stringify({ error: "not found" }));
+});
+
+// ---------- WebSocket ----------
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url, "http://x");
+  const what = last(url.pathname);
+  const ip = ipOf(req);
+  const deny = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
+  if (!["watch", "device", "client", "data"].includes(what)) return deny(404, "Not Found");
+  if (locked(ip)) return deny(429, "Too Many Requests");
+  const id = roomOf(url.searchParams.get("room"));
+  if (!id) { fail(ip); return deny(401, "Unauthorized"); }
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.alive = true;
+    ws.on("pong", () => (ws.alive = true));
+    ws.on("error", () => {});
+    handlers[what](ws, id, url);
+  });
+});
+
+const handlers = {
+  watch(ws, id) {
+    const r = room(id, true);
+    if (!r) return ws.close(1013, "relay full");
+    r.watchers.add(ws);
+    send(ws, { type: "device", online: !!r.device, name: r.name });
+    ws.on("close", () => { r.watchers.delete(ws); gc(id); });
+  },
+  device(ws, id, url) {
+    const r = room(id, true);
+    if (!r) return ws.close(1013, "relay full");
+    if (r.device) try { r.device.close(4000, "replaced"); } catch {}
+    r.device = ws;
+    r.name = String(url.searchParams.get("name") || "Android").slice(0, 60);
+    presence(r);
+    console.log(`device online: ${r.name}`);
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) return;
+      let m; try { m = JSON.parse(String(data)); } catch { return; }
+      // มือถือแจ้งว่าเปิดการเชื่อมต่อ ADB ในเครื่องไม่ได้ (เช่น ยังไม่ได้เปิด ADB ผ่าน Wi-Fi)
+      if (m.type === "error" && r.pending.has(m.conn)) {
+        const p = r.pending.get(m.conn);
+        clearTimeout(p.timer); r.pending.delete(m.conn);
+        p.client.close(4001, String(m.message || "device error").slice(0, 100));
+      }
+    });
+    ws.on("close", () => {
+      if (r.device !== ws) return;
+      r.device = null; presence(r); gc(id);
+      console.log(`device offline: ${r.name}`);
+    });
+  },
+  client(ws, id) {
+    const r = room(id, false);
+    if (!r || !r.device) return ws.close(4002, "device offline");
+    if (r.pending.size + r.pairs >= MAX_CLIENTS_PER_ROOM) return ws.close(1013, "too many connections");
+    const conn = b64u(crypto.randomBytes(9));
+    const p = { client: ws, queue: [], timer: setTimeout(() => { r.pending.delete(conn); ws.close(4003, "device did not answer"); gc(id); }, OPEN_TIMEOUT_MS) };
+    r.pending.set(conn, p);
+    // เก็บข้อมูลที่เบราว์เซอร์ส่งมาก่อนมือถือพร้อม (แพ็กเก็ต CNXN ของ ADB)
+    p.onMessage = (data, isBinary) => p.queue.push([data, isBinary]);
+    ws.on("message", p.onMessage);
+    ws.on("close", () => { if (r.pending.get(conn) === p) { clearTimeout(p.timer); r.pending.delete(conn); gc(id); } });
+    send(r.device, { type: "open", conn });
+  },
+  data(ws, id, url) {
+    const r = room(id, false);
+    const conn = url.searchParams.get("conn");
+    const p = r && r.pending.get(conn);
+    if (!p) return ws.close(4004, "unknown connection");
+    clearTimeout(p.timer); r.pending.delete(conn);
+    p.client.off("message", p.onMessage);
+    for (const [data, isBinary] of p.queue) ws.send(data, { binary: isBinary });
+    r.pairs++;
+    pipe(p.client, ws, () => { r.pairs--; gc(id); });
+  },
+};
+
+// ตัดการเชื่อมต่อที่ตายแล้ว และกัน proxy ตัดเพราะเงียบนาน
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive) { ws.terminate(); continue; }
+    ws.alive = false;
+    try { ws.ping(); } catch {}
+  }
+}, PING_MS).unref();
+
+server.listen(PORT, HOST, () => console.log(`DroidWeb relay v${VERSION} ฟังที่ http://${HOST}:${PORT}`));

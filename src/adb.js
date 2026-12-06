@@ -32,7 +32,7 @@ const credentialStore = globalThis.crypto?.subtle ? new AdbWebCredentialStore("D
 export const webUsbSupported = () => !!AdbDaemonWebUsbDeviceManager.BROWSER;
 
 /** connection แบบ WebSocket → TCP (adbd ของ emulator) */
-function createWsConnection(url) {
+function createWsConnection(url, failText = "ต่อ helper บน PC ไม่ได้ ตรวจว่ารัน `npm start` อยู่") {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
@@ -59,7 +59,7 @@ function createWsConnection(url) {
 
     ws.onmessage = (e) => append(new Uint8Array(e.data));
     ws.onclose = () => { closed = true; if (waiter) { const w = waiter; waiter = null; w(); } };
-    ws.onerror = () => reject(new Error("ต่อ helper บน PC ไม่ได้ ตรวจว่ารัน `npm start` อยู่"));
+    ws.onerror = () => reject(new Error(failText));
     ws.onopen = () => {
       const readable = new ReadableStream({
         async pull(controller) {
@@ -171,6 +171,68 @@ export async function connectTcp(host, port = 5555) {
 }
 
 // ---------- helpers ----------
+// ---------- ผ่านอินเทอร์เน็ต (relay) ----------
+// มือถือ (DroidWeb Helper) กับเบราว์เซอร์ต่างต่อออกไปหา relay ตัวเดียวกัน จึงใช้ได้แม้อยู่คนละเครือข่าย
+export const relayCfg = {
+  get() { try { return JSON.parse(localStorage.getItem("droidweb.relay")) || {}; } catch { return {}; } },
+  set(v) { try { localStorage.setItem("droidweb.relay", JSON.stringify(v)); } catch {} },
+};
+/** รับที่อยู่ relay ที่ผู้ใช้พิมพ์ แล้วคืน https://host/path (ไม่มี / ท้าย) */
+export function relayBase(input) {
+  let u = String(input || "").trim().replace(/^wss?:/i, (m) => (m.length === 4 ? "https:" : "http:"));
+  if (u && !/^https?:\/\//i.test(u)) u = "https://" + u;
+  return u.replace(/\/+$/, "");
+}
+const relayWs = (base) => base.replace(/^http/i, "ws");
+export async function relayHealth(base) {
+  const r = await fetch(base + "/health", { signal: AbortSignal.timeout(8000), cache: "no-store" });
+  const j = await r.json();
+  if (j.app !== "droidweb-relay") throw new Error("ที่อยู่นี้ไม่ใช่ DroidWeb relay");
+  return j;
+}
+/** ขอห้องใหม่จาก relay (ต้องใช้รหัส relay) */
+export async function relayNewRoom(base, key) {
+  const r = await fetch(base + "/new?key=" + encodeURIComponent(key), { signal: AbortSignal.timeout(8000), cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.room) throw new Error(j.error || "relay ตอบ " + r.status);
+  return j.room;
+}
+/** เฝ้าดูว่ามือถือออนไลน์หรือไม่; คืนฟังก์ชันสำหรับหยุด */
+export function relayWatch(base, room, onState) {
+  let ws, stopped = false, timer;
+  const open = () => {
+    if (stopped) return;
+    ws = new WebSocket(relayWs(base) + "/watch?room=" + encodeURIComponent(room));
+    ws.onopen = () => onState({ relay: true });
+    ws.onmessage = (e) => { try { const m = JSON.parse(e.data); if (m.type === "device") onState({ relay: true, online: !!m.online, name: m.name || "" }); } catch {} };
+    ws.onclose = () => { if (stopped) return; onState({ relay: false, online: false }); timer = setTimeout(open, 4000); };
+  };
+  open();
+  return () => { stopped = true; clearTimeout(timer); try { ws.close(); } catch {} };
+}
+/** เชื่อมต่อ adbd ของมือถือผ่าน relay */
+export async function connectRelay(base, room, name) {
+  const conn = await createWsConnection(relayWs(base) + "/client?room=" + encodeURIComponent(room), "ต่อ relay ไม่ได้ หรือมือถือไม่ได้ออนไลน์อยู่");
+  try {
+    return await authenticate("relay:" + (name || "phone"), conn);
+  } catch (e) {
+    if (/closed/i.test(String(e?.message))) throw new Error("มือถือปิดการเชื่อมต่อ — เปิดแอป DroidWeb Helper แล้วกด “เปิด ADB ผ่าน Wi-Fi” ก่อน (ต้องทำใหม่หลังรีบูตมือถือ)");
+    throw e;
+  }
+}
+/** ลิงก์ที่ให้มือถือสแกน: เปิดหน้าเว็บสาธารณะ แล้วส่งต่อเข้าแอป DroidWeb Helper (ข้อมูลอยู่หลัง # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์ใด) */
+export const PUBLIC_URL = "https://xarif09.github.io/DroidWeb/";
+const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const joinLink = (base, room) => PUBLIC_URL + "#join=" + b64u(JSON.stringify({ u: base, r: room }));
+export function parseJoin(hash) {
+  const m = /^#?join=([A-Za-z0-9_-]+)/.exec(hash || "");
+  if (!m) return null;
+  try {
+    const j = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")))));
+    return /^https?:\/\//.test(j.u) && /^[\w-]{22}\.[\w-]{22}$/.test(j.r) ? j : null;
+  } catch { return null; }
+}
+
 export const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 
 export class Device {

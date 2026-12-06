@@ -2,6 +2,8 @@ package io.github.xarif09.droidweb.helper;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.net.Uri;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -18,9 +20,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /** หน้าจอเดียวของแอป: บอกขั้นตอน เริ่มการจับคู่ และแสดงผล */
-public class MainActivity extends Activity implements PairService.Listener {
+public class MainActivity extends Activity implements PairService.Listener, RelayService.Listener {
     private TextView status;
     private TextView address;
+    private TextView relayStatus;
+    private Button relayButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,15 +68,75 @@ public class MainActivity extends Activity implements PairService.Listener {
         root.addView(text(L.t("ข้อควรรู้: เมื่อเปิดแล้ว อุปกรณ์อื่นใน Wi-Fi วงเดียวกันจะขอเชื่อมต่อ ADB ได้ (มือถือจะถามอนุญาตก่อนเสมอ) จึงควรใช้ในเครือข่ายที่ไว้ใจ พอร์ตจะปิดเองเมื่อรีบูตมือถือ",
                 "Note: once on, other devices on the same Wi-Fi can ask to connect by ADB (the phone always asks first), so use it on trusted networks. The port closes when the phone reboots."), 12, false));
 
+        root.addView(text(L.t("ผ่านอินเทอร์เน็ต (PC อยู่คนละเครือข่าย)", "Over the internet (PC on another network)"), 18, true));
+        root.addView(text(L.t("บน PC เปิด DroidWeb หน้า Wi-Fi แล้วกด “แสดง QR สำหรับมือถือ” ในการ์ด “ผ่านอินเทอร์เน็ต” จากนั้นสแกนด้วยกล้องของเครื่องนี้ ต้องเปิด ADB ผ่าน Wi-Fi ด้วยปุ่มด้านบนไว้ก่อน",
+                "On the PC open DroidWeb's Wi-Fi page and press “Show QR for the phone” in the “Over the internet” card, then scan it with this phone's camera. ADB over Wi-Fi must already be enabled with the button above."), 14, false));
+        relayStatus = text("", 15, false);
+        root.addView(relayStatus);
+        relayButton = button("", v -> {
+            if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
+            else if (askNotifications()) RelayService.send(this, RelayService.ACTION_START);
+        });
+        root.addView(relayButton);
+        root.addView(button(L.t("ลืม relay นี้", "Forget this relay"), v -> {
+            if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
+            RelayService.clear(this);
+            showRelay();
+        }));
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
+        handleLink(getIntent());
     }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleLink(intent);
+    }
+
+    /** ลิงก์ droidweb://relay จากหน้าเว็บหลังสแกน QR: ถามยืนยันก่อน แล้วเริ่มต่อ relay */
+    private void handleLink(Intent intent) {
+        Uri d = intent == null ? null : intent.getData();
+        if (d == null || !"droidweb".equals(d.getScheme()) || !"relay".equals(d.getHost())) return;
+        intent.setData(null);
+        final String url = d.getQueryParameter("u"), room = d.getQueryParameter("r");
+        if (url == null || room == null || !url.startsWith("https://") || !room.matches("[\\w-]{22}\\.[\\w-]{22}")) {
+            Toast.makeText(this, L.t("ลิงก์ไม่ถูกต้อง", "Invalid link"), Toast.LENGTH_LONG).show();
+            return;
+        }
+        String host = Uri.parse(url).getHost();
+        new AlertDialog.Builder(this)
+                .setTitle(L.t("ให้ควบคุมเครื่องนี้ผ่านอินเทอร์เน็ต?", "Allow control of this phone over the internet?"))
+                .setMessage(L.t("ผู้ที่ถือ QR นี้จะขอเชื่อมต่อ ADB กับเครื่องนี้ได้จากทุกที่ ผ่านเซิร์ฟเวอร์:\n\n", "Whoever holds this QR will be able to request an ADB connection to this phone from anywhere, through the server:\n\n")
+                        + host + L.t("\n\nกดอนุญาตเฉพาะเมื่อ QR มาจาก PC ของคุณเอง", "\n\nAllow only if the QR came from your own PC"))
+                .setPositiveButton(L.t("อนุญาต", "Allow"), (dlg, w) -> {
+                    RelayService.save(this, url, room);
+                    if (askNotifications()) RelayService.send(this, RelayService.ACTION_START);
+                    showRelay();
+                })
+                .setNegativeButton(L.t("ยกเลิก", "Cancel"), null)
+                .show();
+    }
+
+    private void showRelay() {
+        boolean cfg = RelayService.configured(this), on = RelayService.isRunning();
+        relayStatus.setText(!cfg ? L.t("ยังไม่ได้สแกน QR จาก PC", "No QR scanned from the PC yet")
+                : (on ? RelayService.getLastStatus() : L.t("หยุดอยู่", "Stopped")) + "\n" + RelayService.host(this));
+        relayButton.setEnabled(cfg);
+        relayButton.setText(on ? L.t("หยุดการใช้งานผ่านอินเทอร์เน็ต", "Stop internet access") : L.t("เริ่มการใช้งานผ่านอินเทอร์เน็ต", "Start internet access"));
+    }
+
+    @Override
+    public void onRelayStatus(String text) { showRelay(); }
 
     @Override
     protected void onResume() {
         super.onResume();
         PairService.setListener(this);
+        RelayService.setListener(this);
+        showRelay();
         status.setText(PairService.getLastStatus());
         String ip = PairService.wifiIp();
         address.setText(ip == null ? L.t("ยังไม่ได้ต่อ Wi-Fi", "Not connected to Wi-Fi") : L.t("IP ของเครื่องนี้: ", "This phone's IP: ") + ip);
@@ -81,6 +145,7 @@ public class MainActivity extends Activity implements PairService.Listener {
     @Override
     protected void onPause() {
         PairService.setListener(null);
+        RelayService.setListener(null);
         super.onPause();
     }
 
