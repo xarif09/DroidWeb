@@ -123,3 +123,6 @@ pre.code { background: var(--code); padding: 10px; border-radius: 8px; overflow:
 }
 
 .badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
+.lang { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.lang button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 5px 10px; font-size: 12px; font-weight: 600; }
+.lang button.on { background: var(--accent); color: #fff; }

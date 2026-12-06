@@ -1,4 +1,6 @@
 // โปรเจกต์ RE ต่อแอปเป้าหมาย: คำถาม, บันทึก, checklist, สเปก API — เก็บใน localStorage และ export เป็น Markdown
+import { getLang, tr } from "./i18n.js";
+const LOC = () => (getLang() === "en" ? "en-GB" : "th-TH");
 
 export const CHECKLIST = [
   ["ก่อนเริ่ม", [
@@ -48,17 +50,17 @@ export function addLog(p, kind, text) {
 export function toMarkdown(p) {
   const L = [];
   L.push(`# RE: ${p.pkg}`, "");
-  L.push(`- package: \`${p.pkg}\``, `- versionName: ${p.versionName || "-"}`, `- export: ${new Date().toLocaleString("th-TH")}`, "");
-  L.push("## คำถาม", ...p.questions.filter(Boolean).map((x, i) => `${i + 1}. ${x}`), "");
+  L.push(`- package: \`${p.pkg}\``, `- versionName: ${p.versionName || "-"}`, `- export: ${new Date().toLocaleString(LOC())}`, "");
+  L.push("## " + tr("คำถาม"), ...p.questions.filter(Boolean).map((x, i) => `${i + 1}. ${x}`), "");
   L.push("## Checklist");
   CHECKLIST.forEach(([sec, items], si) => {
-    L.push(`### ${sec}`);
-    items.forEach((it, ii) => L.push(`- [${p.checks[`${si}.${ii}`] ? "x" : " "}] ${it}`));
+    L.push(`### ${tr(sec)}`);
+    items.forEach((it, ii) => L.push(`- [${p.checks[`${si}.${ii}`] ? "x" : " "}] ${tr(it)}`));
   });
-  L.push("", "## สเปก API", "| method | path | header ที่จำเป็น | body | response |", "| --- | --- | --- | --- | --- |");
+  L.push("", "## " + tr("สเปก API"), `| method | path | ${tr("header ที่จำเป็น")} | body | response |`, "| --- | --- | --- | --- | --- |");
   for (const r of p.api) L.push(`| ${r.method} | ${r.path} | ${r.headers} | ${r.body} | ${r.response} |`.replace(/\n/g, " "));
-  L.push("", "## โครงสร้างฐานข้อมูล", "", p.dbSpec || "-", "", "## บันทึกทั่วไป", "", p.notes || "-", "");
-  L.push("## บันทึกการทดลอง (timeline)");
-  for (const e of p.log) L.push(`- \`${e.t.replace("T", " ").slice(0, 19)}\` **${e.kind}** — ${e.text.replace(/\n/g, " ")}`);
+  L.push("", "## " + tr("โครงสร้างฐานข้อมูล"), "", p.dbSpec || "-", "", "## " + tr("บันทึกทั่วไป"), "", p.notes || "-", "");
+  L.push("## " + tr("บันทึกการทดลอง (timeline)"));
+  for (const e of p.log) L.push(`- \`${e.t.replace("T", " ").slice(0, 19)}\` **${tr(e.kind)}** — ${e.text.replace(/\n/g, " ")}`);
   return L.join("\n");
 }

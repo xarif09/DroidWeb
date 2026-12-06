@@ -4,6 +4,8 @@ import { unzipApk, parseAxml, summarizeManifest, axmlToText, detectFramework, an
 import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diffDb, openDb, dbTables } from "./data.js";
 import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
 import { zipSync } from "fflate";
+import { initI18n, setLang, getLang, tr, missing } from "./i18n.js";
+const LOC = () => (getLang() === "en" ? "en-GB" : "th-TH");
 
 // ---------------- state ----------------
 const S = {
@@ -42,7 +44,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function toast(msg, kind = "info") {
   const t = document.createElement("div");
   t.className = "toast " + kind;
-  t.textContent = msg;
+  t.textContent = tr(String(msg));
   $("#toasts").append(t);
   setTimeout(() => t.remove(), kind === "error" ? 7000 : 3500);
 }
@@ -122,6 +124,8 @@ function renderHeader() {
   $("#target").innerHTML = S.pkg ? `เป้าหมาย: <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
   $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb, "usb"); }, e.target));
   $("#btn-wifi")?.addEventListener("click", () => go("wifi"));
+  $("#lang").innerHTML = `<button class="${getLang() === "th" ? "on" : ""}" data-l="th">ไทย</button><button class="${getLang() === "en" ? "on" : ""}" data-l="en">EN</button>`;
+  $("#lang").querySelectorAll("button").forEach((b) => (b.onclick = () => b.dataset.l !== getLang() && setLang(b.dataset.l)));
   $("#btn-disc")?.addEventListener("click", async () => { await S.dev?.close(); });
 }
 
@@ -367,7 +371,7 @@ VIEWS.files = (el) => {
     $("#ls").innerHTML = ents.map((x) => {
       const dir = x.type === 4 || x.type === 10;
       return `<tr><td>${dir ? `<a href="#" data-dir="${esc(x.name)}">📁 ${esc(x.name)}</a>` : esc(x.name)}</td>
-      <td>${dir ? "" : fmtSize(x.size)}</td><td class="small">${new Date(Number(x.mtime) * 1000).toLocaleString("th-TH")}</td>
+      <td>${dir ? "" : fmtSize(x.size)}</td><td class="small">${new Date(Number(x.mtime) * 1000).toLocaleString(LOC())}</td>
       <td class="right">${dir ? "" : `<button class="ghost sm" data-dl="${esc(x.name)}">ดาวน์โหลด</button>`}<button class="ghost sm danger" data-rm="${esc(x.name)}">ลบ</button></td></tr>`;
     }).join("") || `<tr><td colspan=4 class="muted">โฟลเดอร์ว่าง หรือไม่มีสิทธิ์อ่าน</td></tr>`;
   };
@@ -747,7 +751,7 @@ VIEWS["re-logcat"] = (el) => {
   $("#save").onclick = () => download(`logcat-${S.pkg || "all"}-${Date.now()}.txt`, lines.map((l) => (l.mark ? "▶ " : "") + l.s).join("\n"), "text/plain");
   $("#mark").onclick = () => {
     const t = $("#mk").value.trim() || "marker";
-    const l = { s: `${new Date().toLocaleTimeString("th-TH")} ${t}`, mark: true };
+    const l = { s: `${new Date().toLocaleTimeString(LOC())} ${t}`, mark: true };
     lines.push(l); box.append(row(l)); box.scrollTop = box.scrollHeight;
     log("logcat marker", t); $("#mk").value = "";
   };
@@ -778,7 +782,7 @@ VIEWS["re-data"] = (el) => {
     $("#snap").disabled = !mode;
   })();
   const renderSnaps = () => {
-    $("#snaps").innerHTML = S.snaps.map((s, i) => `<div class="row small"><b>#${i + 1}</b> ${esc(s.label)} <span class="muted">${new Date(s.time).toLocaleTimeString("th-TH")} · ${Object.keys(s.files).length} ไฟล์</span>
+    $("#snaps").innerHTML = S.snaps.map((s, i) => `<div class="row small"><b>#${i + 1}</b> ${esc(s.label)} <span class="muted">${new Date(s.time).toLocaleTimeString(LOC())} · ${Object.keys(s.files).length} ไฟล์</span>
       <button class="ghost sm" data-zip="${i}">ดาวน์โหลด .zip</button></div>`).join("");
     const opts = S.snaps.map((s, i) => `<option value="${i}">#${i + 1} ${esc(s.label)}</option>`).join("");
     $("#sa").innerHTML = opts; $("#sb").innerHTML = opts;
@@ -897,7 +901,7 @@ VIEWS["re-spec"] = (el) => {
   <div class="card"><h3>โครงสร้างฐานข้อมูล</h3><button class="ghost sm" id="gen" ${S.snaps.length ? "" : "disabled"}>ดึง schema จาก snapshot ล่าสุด</button>
     <textarea id="db" rows="8">${esc(p.dbSpec)}</textarea></div>
   <div class="card"><h3>บันทึกทั่วไป / สมมติฐาน</h3><textarea id="nt" rows="6">${esc(p.notes)}</textarea></div>
-  <div class="card"><h3>Timeline (${p.log.length})</h3><div class="timeline">${p.log.slice().reverse().map((e) => `<div><span class="muted small">${new Date(e.t).toLocaleString("th-TH")}</span> <b>${esc(e.kind)}</b> ${esc(e.text)}</div>`).join("")}</div>
+  <div class="card"><h3>Timeline (${p.log.length})</h3><div class="timeline">${p.log.slice().reverse().map((e) => `<div><span class="muted small">${new Date(e.t).toLocaleString(LOC())}</span> <b>${esc(e.kind)}</b> ${esc(e.text)}</div>`).join("")}</div>
     <div class="row"><input id="ln" placeholder="จดผลทดลอง / สมมติฐาน" style="flex:1"><button id="addl" class="ghost">จด</button></div></div>`;
   el.querySelectorAll("[data-k]").forEach((c) => (c.onchange = () => { p.checks[c.dataset.k] = c.checked; saveProject(p); }));
   const renderApi = () => {
@@ -932,6 +936,8 @@ if ("serviceWorker" in navigator && !import.meta.env.DEV) {
 }
 $("#menu").onclick = () => $("#sidebar").classList.toggle("open");
 if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอร์นี้ไม่รองรับ WebUSB — ใช้ <b>Chrome</b> หรือ <b>Edge</b> บน PC (ยังใช้หน้าวิเคราะห์ APK จากไฟล์ได้)`;
+initI18n(() => { renderHeader(); go(S.view); });
+window.__dw = { S, go, missing }; // ไว้ตรวจ/ดีบักจาก console
 renderHeader();
 go(location.hash.slice(1) || "overview");
 detectLan({ auto: true });
