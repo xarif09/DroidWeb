@@ -2,7 +2,6 @@ package io.github.xarif09.droidweb.helper;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -130,17 +129,27 @@ public class MainActivity extends Activity implements PairService.Listener {
     /** เครื่องนี้ยังไม่ได้เปิดตัวเลือกสำหรับนักพัฒนา: บอกวิธีเปิด แล้วพาไปหน้าเกี่ยวกับโทรศัพท์ */
     private void explainDeveloperOptions() {
         String msg = L.t("มือถือเครื่องนี้ยังไม่ได้เปิด “ตัวเลือกสำหรับนักพัฒนา” ต้องเปิดก่อนหนึ่งครั้ง:\n\n1. กด “ไปที่เกี่ยวกับโทรศัพท์”\n2. แตะ “ข้อมูลซอฟต์แวร์” (Samsung) — ยี่ห้ออื่นข้ามข้อนี้\n3. แตะ “หมายเลขบิวด์” ติดกัน 7 ครั้ง แล้วใส่รหัสล็อกหน้าจอ\n4. กลับมาที่แอปนี้ แล้วกด “เริ่มจับคู่” อีกครั้ง",
-                "Developer options are not turned on for this phone yet. Turn them on once:\n\n1. Press “Go to About phone”\n2. Tap “Software information” (Samsung) — skip on other brands\n3. Tap “Build number” 7 times in a row, then enter your screen lock\n4. Come back to this app and press “Start pairing” again");
+                "Developer options are not turned on for this phone yet. Turn them on once:\n\n1. The app has opened the page with “Build number” (if not: Settings → About phone → Software information)\n2. Tap “Software information” (Samsung) — skip on other brands\n3. Tap “Build number” 7 times in a row, then enter your screen lock\n4. Come back to this app and press “Start pairing” again");
         status.setText(msg);
-        new AlertDialog.Builder(this)
-                .setTitle(L.t("ต้องเปิดตัวเลือกสำหรับนักพัฒนาก่อน", "Turn on Developer options first"))
-                .setMessage(msg)
-                .setPositiveButton(L.t("ไปที่เกี่ยวกับโทรศัพท์", "Go to About phone"), (d, w) -> {
-                    try { startActivity(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)); }
-                    catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {} }
-                })
-                .setNegativeButton(L.t("ปิด", "Close"), null)
-                .show();
+        Toast.makeText(this, L.t("แตะ “หมายเลขบิวด์” 7 ครั้ง แล้วกลับมาที่แอป DroidWeb Helper", "Tap “Build number” 7 times, then come back to DroidWeb Helper"), Toast.LENGTH_LONG).show();
+        openBuildNumberPage();
+    }
+
+    /** พาไปหน้าที่มี "หมายเลขบิวด์" ให้ใกล้ที่สุดเท่าที่เครื่องยอม (Android ไม่ให้แอปเปิดตัวเลือกนักพัฒนาแทนผู้ใช้) */
+    private void openBuildNumberPage() {
+        Bundle args = new Bundle();
+        args.putString(":settings:fragment_args_key", "build_number");
+        Intent[] tries = {
+                // Samsung: หน้า "ข้อมูลซอฟต์แวร์" ซึ่งมีหมายเลขบิวด์อยู่ในนั้น
+                new Intent().setClassName("com.android.settings", "com.android.settings.Settings$SoftwareInfoSettingsActivity"),
+                new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+                        .putExtra(":settings:fragment_args_key", "build_number")
+                        .putExtra(":settings:show_fragment_args", args),
+                new Intent(Settings.ACTION_SETTINGS),
+        };
+        for (Intent i : tries) {
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception ignored) {}
+        }
     }
 
     private TextView text(String s, int sp, boolean bold) {
