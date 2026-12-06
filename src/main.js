@@ -1,5 +1,6 @@
 import "./style.css";
 import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
+const HELPER_APK = "https://github.com/xarif09/DroidWeb/releases/download/helper-latest/droidweb-helper.apk";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
 import { unzipApk, parseAxml, summarizeManifest, axmlToText, resolveRef, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
 import { parseArsc, mergeArsc, stringsXml, elfInfo } from "./res.js";
@@ -249,7 +250,14 @@ VIEWS.wifi = (el) => {
     <p>PC “${esc(me.hostname)}” เห็นเครื่องนี้แล้วที่ <code>${esc(me.ip)}</code> ${me.adb ? '<span class="tag ok">ADB ผ่าน Wi-Fi เปิดอยู่</span>' : '<span class="tag warn">ADB ผ่าน Wi-Fi ยังปิด</span>'}</p>
     ${me.adb ? `<p class="small muted">หน้า Wi-Fi บน PC จะเชื่อมต่อเครื่องนี้ให้เอง (กด “อนุญาต” บนมือถือเมื่อมีหน้าต่างถาม) หรือจะควบคุมเครื่องนี้จากหน้านี้เลยก็ได้</p>
       <div class="row"><button id="selfc">เชื่อมต่อเครื่องนี้</button><button id="selfr" class="ghost">ตรวจอีกครั้ง</button></div>`
-    : `<ol class="steps"><li>เสียบสาย USB จากมือถือเครื่องนี้เข้ากับ PC</li><li>บน PC กด <b>เชื่อมต่อ USB</b> แล้วกด <b>เปิดโหมด Wi-Fi</b> ในหน้า Wi-Fi</li>
+    : `<p>เลือกวิธีเปิด ADB ผ่าน Wi-Fi ให้เครื่องนี้:</p>
+      ${/Android/i.test(navigator.userAgent) ? `<h4>แบบที่ 1 — ติดตั้งแอป DroidWeb Helper (ไม่ต้องใช้สาย)</h4>
+      <ol class="steps"><li>กดปุ่มด้านล่างเพื่อดาวน์โหลด แล้วเปิดไฟล์เพื่อติดตั้ง (ต้องอนุญาต “ติดตั้งแอปที่ไม่รู้จัก” ให้เบราว์เซอร์)</li>
+      <li>เปิดแอป กด “เริ่มจับคู่” แล้วทำตามขั้นตอนในแอป (ต้องเป็น Android 11 ขึ้นไป)</li>
+      <li>กลับมาหน้านี้แล้วกด “ตรวจอีกครั้ง”</li></ol>
+      <div class="row"><a class="btn" href="${HELPER_APK}" data-noi18n>⬇ DroidWeb Helper (.apk)</a></div>
+      <h4>แบบที่ 2 — ใช้สาย USB ครั้งเดียว (ไม่ต้องติดตั้งอะไร)</h4>` : ""}
+      <ol class="steps"><li>เสียบสาย USB จากมือถือเครื่องนี้เข้ากับ PC</li><li>บน PC กด <b>เชื่อมต่อ USB</b> แล้วกด <b>เปิดโหมด Wi-Fi</b> ในหน้า Wi-Fi</li>
       <li>ถอดสายได้เลย — PC จะเชื่อมต่อเครื่องนี้ผ่าน Wi-Fi ให้เองทันที</li></ol>
       <div class="row"><button id="selfr" class="ghost">ตรวจอีกครั้ง</button></div>`}</div>` : ""}
   <div class="card">${h
