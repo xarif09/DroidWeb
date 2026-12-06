@@ -1,6 +1,6 @@
 // Service worker: ให้ DroidWeb เปิดได้แม้ไม่มีเน็ต (หลังเปิดครั้งแรกแล้ว)
 // หน้า HTML ดึงจากเน็ตก่อน (ได้เวอร์ชันใหม่เสมอ) ส่วนไฟล์ใน assets/ มีชื่อตาม hash จึง cache ได้ถาวร
-const CACHE = "droidweb-v1";
+const CACHE = "droidweb-v2";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./manifest.webmanifest", "./icon.svg"])));
