@@ -19,6 +19,8 @@
     "@yume-chan/adb-daemon-webusb": "^2.3.2",
     "@yume-chan/stream-extra": "^2.6.1",
     "fflate": "^0.8.2",
+    "multicast-dns": "^7.2.5",
+    "oui-data": "^2.1.73",
     "qrcode-generator": "^2.0.4",
     "sql.js": "^1.13.0",
     "ws": "^8.18.3"

@@ -21,7 +21,7 @@ const S = {
   view: "overview",
   stoppers: [],     // ฟังก์ชันหยุดงานเบื้องหลังเมื่อเปลี่ยนหน้า
   helper: null,     // ข้อมูล helper บน PC (null = ไม่พบ)
-  lan: [], peers: [], self: null,          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
+  lan: [], net: [], peers: [], self: null,          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
   scanning: false,
   via: null,        // "usb" | "wifi"
 };
@@ -186,7 +186,7 @@ async function detectLan({ auto = false, quiet = false } = {}) {
     // เปิดจากมือถือผ่าน QR/ลิงก์ LAN: แจ้งตัวกับ PC เพื่อให้ PC รู้ IP ของเครื่องนี้ทันที
     if (LAN_PAGE) S.self = await helperHello().catch(() => null);
     const r = await scanLan(5555);
-    S.lan = r.devices; S.lanHosts = r.hosts;
+    S.lan = r.devices; S.lanHosts = r.hosts; S.net = r.net || [];
     renderHeader();
     if (!S.lan.length || S.dev) return;
     const hit = S.lan.find((d) => known.find(d.host, d.port));
@@ -197,6 +197,18 @@ async function detectLan({ auto = false, quiet = false } = {}) {
     }
   } catch (e) { console.warn(e); }
   finally { S.scanning = false; if (S.view === "wifi") go("wifi"); }
+}
+
+const KIND = { android: ["Android", "ok"], ios: ["iPhone / iPad", ""], phone: ["น่าจะเป็นมือถือ", "ok"], maybe: ["อาจเป็นมือถือ", ""], router: ["เราเตอร์", ""], tv: ["ทีวี / กล่องทีวี", ""], pc: ["คอมพิวเตอร์", ""] };
+const KIND_ORDER = ["android", "phone", "maybe", "ios", "tv", "pc", "", "router"];
+function netRows() {
+  return [...S.net].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).map((d) => {
+    const [label, cls] = KIND[d.kind] || ["ไม่ทราบ", ""];
+    const qr = S.peers.some((p) => p.ip === d.ip);
+    return `<tr><td><span class="tag ${cls}">${label}</span>${qr ? ' <span class="tag ok">สแกน QR แล้ว</span>' : ""}</td><td><code>${esc(d.ip)}</code></td>
+      <td data-noi18n>${esc(d.name || "-")}</td><td>${d.random ? '<span class="muted">MAC แบบสุ่ม</span>' : `<span data-noi18n>${esc(d.vendor || "-")}</span>`} <span class="muted mono" data-noi18n>${esc(d.mac)}</span></td>
+      <td>${d.adb ? `<button class="sm" data-h="${esc(d.ip)}" data-p="5555">เชื่อมต่อ</button>` : d.wirelessDebug ? '<span class="tag warn">เปิด Wireless debugging อยู่ (ยังไม่รองรับ)</span>' : d.kind === "ios" ? '<span class="muted">ไม่รองรับ iOS</span>' : '<span class="tag">ADB ปิด</span>'}</td></tr>`;
+  }).join("");
 }
 
 /** (หน้าบน PC) คอยดูว่ามีมือถือสแกน QR เข้ามาหรือยัง ถ้าเครื่องนั้นเปิด ADB ผ่าน Wi-Fi อยู่ก็เชื่อมต่อให้เลย */
@@ -269,6 +281,9 @@ npm start</pre>
         <li>ต้องเสียบสาย USB กับ PC หนึ่งครั้ง แล้วกด “เปิดโหมด Wi-Fi” ในการ์ดด้านล่าง และต้องทำใหม่ทุกครั้งที่รีบูตมือถือ</li>
         <li>เมนู “การแก้ไขข้อบกพร่องแบบไร้สาย” (Wireless debugging) ของ Android 11+ ยังไม่รองรับ</li></ul>`
       : '<p class="muted">ต้องมี helper ก่อนจึงจะสแกนได้</p>'}
+    ${S.net.length ? `<details ${S.lan.some((d) => d.kind === "lan") ? "" : "open"}><summary><b>อุปกรณ์ทั้งหมดที่พบในเครือข่าย (${S.net.length})</b> <span class="muted small">— พบได้โดยไม่ต้องตั้งค่าอะไรที่อุปกรณ์</span></summary>
+      <div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>ชนิด</th><th>IP</th><th>ชื่อเครื่อง</th><th>ผู้ผลิต / MAC</th><th>สถานะ ADB</th></tr></thead><tbody>${netRows()}</tbody></table></div>
+      <p class="muted small">ชนิดเป็นการคาดเดาจากชื่อเครื่อง ผู้ผลิต และบริการที่อุปกรณ์ประกาศ · มือถือรุ่นใหม่ใช้ MAC แบบสุ่ม จึงบอกยี่ห้อจาก MAC ไม่ได้ · การพบเครื่องไม่ได้แปลว่าควบคุมได้ ต้องเปิด ADB ก่อน</p></details>` : ""}
     <div class="row"><input id="mh" placeholder="IP ของมือถือ เช่น 192.168.1.23" style="flex:1"><input id="mp" value="5555" size="5"><button id="mc" class="ghost" ${h ? "" : "disabled"}>เชื่อมต่อด้วย IP</button></div></div>
   ${h && !LAN_PAGE && !MOBILE ? `<div class="card"><h3>เปิด DroidWeb จากมือถือ (สแกน QR)</h3>${h.lanUrls?.length ? `
     <div class="row" style="align-items:flex-start"><div class="qr" data-noi18n>${qrSvg(h.lanUrls[0])}</div>

@@ -13,8 +13,9 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { WebSocketServer } from "ws";
 import qrcode from "qrcode-generator";
+import { discoverDevices } from "./discover.js";
 
-const VERSION = 5;
+const VERSION = 6;
 // โหมด LAN (npm run lan): เปิดให้อุปกรณ์อื่นในวงเดียวกัน เช่น มือถือ เปิดหน้าเว็บจาก PC เครื่องนี้ได้ โดยต้องใส่รหัส
 const LAN = process.env.DROIDWEB_LAN === "1" || process.argv.includes("--lan");
 const CODE = LAN ? String(crypto.randomInt(100000, 1000000)) : null;
@@ -182,7 +183,10 @@ export async function handleApi(req, res) {
       if (!portOk(port)) throw new Error("bad port");
       const t = Date.now();
       const devices = await scan(port);
-      res.writeHead(200, h).end(JSON.stringify({ devices, hosts: await arpHosts(), ms: Date.now() - t, interfaces: lanInterfaces() }));
+      // อุปกรณ์ทุกเครื่องในวง (ไม่ต้องเปิด ADB): การสแกนพอร์ตข้างบนทำให้ตาราง ARP ของระบบครบแล้ว
+      let found = [];
+      try { found = await discoverDevices(lanInterfaces(), new Set(devices.filter((d) => d.kind === "lan").map((d) => d.host))); } catch (e) { console.warn("discover:", e.message); }
+      res.writeHead(200, h).end(JSON.stringify({ devices, net: found, hosts: found.length, ms: Date.now() - t, interfaces: lanInterfaces() }));
     } else res.writeHead(404, h).end('{"error":"not found"}');
   } catch (e) {
     res.writeHead(400, h).end(JSON.stringify({ error: String(e.message || e) }));
