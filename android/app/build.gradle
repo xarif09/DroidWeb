@@ -13,7 +13,21 @@ android {
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int)
         versionName "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
     }
+    // กุญแจเซ็นคงที่ (มาจาก secret ของ GitHub) เพื่อให้ติดตั้งทับรุ่นเก่าได้; ถ้าไม่มีจะใช้กุญแจ debug ของเครื่องที่ build
+    def ksFile = System.getenv("HELPER_KEYSTORE_FILE")
+    signingConfigs {
+        helper {
+            if (ksFile) {
+                storeFile file(ksFile)
+                storeType "pkcs12"
+                storePassword System.getenv("HELPER_KEYSTORE_PASSWORD")
+                keyAlias "droidweb"
+                keyPassword System.getenv("HELPER_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
+        debug { if (ksFile) signingConfig signingConfigs.helper }
         release { minifyEnabled false }
     }
     compileOptions {

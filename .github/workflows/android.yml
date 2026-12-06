@@ -18,9 +18,21 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
-      - name: Build debug APK
+      - name: Build APK signed with the fixed key
         working-directory: android
-        run: gradle --no-daemon assembleDebug
+        env:
+          HELPER_KEYSTORE_B64: ${{ secrets.HELPER_KEYSTORE_B64 }}
+          HELPER_KEYSTORE_PASSWORD: ${{ secrets.HELPER_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$HELPER_KEYSTORE_B64" ]; then
+            echo "$HELPER_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/helper.p12"
+            export HELPER_KEYSTORE_FILE="$RUNNER_TEMP/helper.p12"
+          else
+            echo "::warning::No signing secret; using a throwaway debug key"
+          fi
+          gradle --no-daemon assembleDebug
+          rm -f "$RUNNER_TEMP/helper.p12"
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256" | head -1
       - name: Publish APK to the helper-latest release
         env:
           GH_TOKEN: ${{ github.token }}
