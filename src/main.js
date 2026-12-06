@@ -1,7 +1,8 @@
 import "./style.css";
 import { connectUsb, connectTcp, helperStatus, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
-import { unzipApk, parseAxml, summarizeManifest, axmlToText, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
+import { unzipApk, parseAxml, summarizeManifest, axmlToText, resolveRef, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
+import { parseArsc, mergeArsc, stringsXml, elfInfo } from "./res.js";
 import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diffDb, openDb, dbTables } from "./data.js";
 import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
 import { zipSync } from "fflate";
@@ -571,8 +572,22 @@ async function analyzeApk(splits) {
   const manifest = parseAxml(files["AndroidManifest.xml"]);
   const summary = summarizeManifest(manifest);
   const all = { ...files };
-  for (const s of splits) if (s !== base) { try { for (const [k, v] of Object.entries(unzipApk(s.bytes))) if (k.startsWith("lib/") || k.startsWith("assets/")) all[k] = v; } catch {} }
-  S.apk = { splits, files: all, manifest, summary, frameworks: detectFramework(all), dex: null };
+  // resource: ชื่อ resource, strings.xml ทุกภาษา (ภาษาอื่นมักอยู่ใน split_config.<lang>.apk), ไฟล์ layout
+  let res = null;
+  const arsc = (f) => { try { if (f["resources.arsc"]) { const r = parseArsc(f["resources.arsc"]); res = res ? mergeArsc(res, r) : r; } } catch (e) { console.warn("resources.arsc", e); } };
+  arsc(files);
+  for (const s of splits) if (s !== base) { try { const f = unzipApk(s.bytes); arsc(f); for (const [k, v] of Object.entries(f)) if (k.startsWith("lib/") || k.startsWith("assets/") || (k.startsWith("res/") && !all[k])) all[k] = v; } catch {} }
+  // native library: ฟังก์ชัน JNI ที่ export (ไฟล์ชื่อเดียวกันหลาย ABI แสดงตัวเดียว เลือก arm64 ก่อน)
+  const native = new Map();
+  const ABI_ORDER = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"];
+  for (const n of Object.keys(all).filter((n) => /^lib\/[^/]+\/[^/]+\.so$/.test(n)).sort((x, y) => ABI_ORDER.indexOf(x.split("/")[1]) - ABI_ORDER.indexOf(y.split("/")[1]))) {
+    const [, abi, name] = n.split("/");
+    const cur = native.get(name);
+    if (cur) { cur.abis.push(abi); continue; }
+    let info = null; try { info = elfInfo(all[n]); } catch {}
+    native.set(name, { name, path: n, abis: [abi], size: all[n].length, info });
+  }
+  S.apk = { splits, files: all, manifest, summary, frameworks: detectFramework(all), dex: null, res, native: [...native.values()] };
   await sleep(0);
   S.apk.dex = analyzeDex(files);
 }
@@ -632,6 +647,11 @@ VIEWS["re-apk"] = (el) => {
     const libs = Object.keys(a.files).filter((n) => n.startsWith("lib/") && n.endsWith(".so"));
     const abis = [...new Set(libs.map((n) => n.split("/")[1]))];
     const assets = Object.keys(a.files).filter((n) => n.startsWith("assets/"));
+    const r = a.res, names = r?.names;
+    const langs = r ? [...new Set([...r.strings.values()].flatMap((o) => Object.keys(o)))].sort() : [];
+    // ไฟล์ XML ใน res/ ที่ถอดดูได้: layout, menu, xml (เช่น network_security_config) — ชื่อซ้ำหลาย config เอาตัวแรกที่มีไฟล์จริง
+    const xmls = new Map();
+    if (r) for (const t of ["layout", "menu", "xml"]) for (const f of r.files.get(t) || []) { const k = t + "/" + f.name; if (!xmls.has(k) && a.files[f.path]) xmls.set(k, f.path); }
     const compTable = (list, kind) => list.length ? `<table class="tbl"><thead><tr><th>${kind}</th><th>exported</th><th>intent-filter</th><th></th></tr></thead><tbody>${list.map((c) => `<tr${c.launcher ? ' class="hl"' : ""}>
       <td><code>${esc(c.name)}</code>${c.launcher ? ' <span class="tag ok">LAUNCHER</span>' : ""}${c.authorities ? `<div class="small muted">${esc(c.authorities)}</div>` : ""}</td>
       <td>${bool(c.exported)}</td><td class="small">${c.filters.map((f) => esc([...f.actions, ...f.data].map((x) => x.replace("android.intent.action.", "")).join(", "))).join("<br>")}</td>
@@ -643,7 +663,7 @@ VIEWS["re-apk"] = (el) => {
       <div class="stat"><div class="k">SDK</div><div class="v">min ${esc(m.minSdk ?? "-")} · target ${esc(m.targetSdk ?? "-")}</div></div>
       <div class="stat"><div class="k">debuggable</div><div class="v">${bool(m.app.debuggable)}</div></div>
       <div class="stat"><div class="k">allowBackup</div><div class="v">${bool(m.app.allowBackup)}</div></div>
-      <div class="stat"><div class="k">networkSecurityConfig</div><div class="v">${esc(m.app.networkSecurityConfig ?? "-")}</div></div>
+      <div class="stat"><div class="k">networkSecurityConfig</div><div class="v">${esc(resolveRef(m.app.networkSecurityConfig, names) ?? "-")}</div></div>
     </div>
     <div class="card"><h3>Framework</h3>${a.frameworks.map((f) => `<p><b>${esc(f.name)}</b> — <span class="muted">${esc(f.where)}</span></p>`).join("")}
       <p class="small">native ABI: ${abis.map((x) => `<code>${esc(x)}</code>`).join(" ") || "ไม่มี .so"} ${libs.length ? `· ${libs.length} ไฟล์ .so` : ""}</p>
@@ -654,13 +674,50 @@ VIEWS["re-apk"] = (el) => {
     <div class="card"><h3>Activity (${m.activities.length})</h3>${compTable(m.activities, "activity")}
       <p class="muted small">“เปิดหน้านี้” ใช้ <code>am start -n</code> เปิดได้เฉพาะ activity ที่ exported (หรือเมื่อ adbd เป็น root)</p></div>
     <div class="card"><h3>Service / Receiver / Provider</h3>${compTable(m.services, "service")}${compTable(m.receivers, "receiver")}${compTable(m.providers, "provider")}</div>
+    ${r ? `<div class="card"><h3>strings.xml (${r.strings.size.toLocaleString()})</h3>
+      <div class="row"><input id="sq" placeholder="ค้นชื่อหรือข้อความ" style="flex:1"><select id="sl">${langs.map((l) => `<option value="${esc(l)}">${l ? esc(l) : "ค่าเริ่มต้น"}</option>`).join("")}</select>
+        <button class="ghost sm" id="sdl">ดาวน์โหลด strings.xml</button></div>
+      <p class="muted small">ข้อความบนหน้าจอของแอปอยู่ที่นี่ — เจอชื่อแล้วเอาไปค้นต่อในโค้ด เช่น <code>R.string.btn_sync</code></p>
+      <div class="hits" id="sres"></div></div>
+    <div class="card"><h3>Layout / XML — res/ (${xmls.size})</h3>
+      <div class="row"><input id="lq" placeholder="ค้นชื่อไฟล์" style="flex:1;min-width:120px"><select id="lsel" style="max-width:55%"></select><button class="ghost sm" id="ldl">ดาวน์โหลด</button></div>
+      <pre class="code" id="lxml"></pre></div>` : `<div class="card"><h3>strings.xml / Layout</h3><p class="muted">ไม่พบ resources.arsc ใน APK นี้</p></div>`}
+    <div class="card"><h3>Native library (.so) (${a.native.length})</h3>${a.native.length ? `<div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>ไฟล์</th><th>ABI</th><th>ขนาด</th><th>ฟังก์ชัน export</th><th>ฟังก์ชัน JNI</th></tr></thead><tbody>${a.native.map((n) => `<tr>
+        <td><code>${esc(n.name)}</code></td><td>${n.abis.map(esc).join(", ")}</td><td>${fmtSize(n.size)}</td><td>${n.info ? n.info.exports.toLocaleString() : "-"}</td>
+        <td>${!n.info ? "-" : n.info.stripped ? '<span class="muted">ตาราง symbol ถูกตัดออก</span>' : n.info.jni.length ? `<details><summary>${n.info.jni.length}</summary><div class="mono" data-noi18n>${n.info.jni.map((j) => `<div title="${esc(j.symbol)}">${esc(j.java || j.symbol)}</div>`).join("")}</div></details>` : '<span class="muted">ไม่พบ Java_* — แอปอาจลงทะเบียนด้วย RegisterNatives ใน JNI_OnLoad</span>'}</td></tr>`).join("")}</tbody></table></div>
+      <p class="muted small">ชื่อที่เห็นคือ method ฝั่ง Java ที่เรียกเข้า native — เปิดไฟล์ .so ใน Ghidra แล้วค้นชื่อฟังก์ชันเหล่านี้ต่อ (เลื่อนเมาส์เพื่อดูชื่อ symbol เต็ม)</p>` : '<p class="muted">ไม่มี .so</p>'}</div>
     <div class="card"><h3>assets/ (${assets.length})</h3><div class="small mono">${assets.slice(0, 200).map(esc).join("<br>") || "-"}</div></div>
-    <details class="card"><summary><b>AndroidManifest.xml (ถอดแล้ว)</b></summary><button class="ghost sm" id="dlm">ดาวน์โหลด</button><pre class="code">${esc(axmlToText(a.manifest))}</pre></details>`;
+    <details class="card"><summary><b>AndroidManifest.xml (ถอดแล้ว)</b></summary><button class="ghost sm" id="dlm">ดาวน์โหลด</button><pre class="code">${esc(axmlToText(a.manifest, "", names))}</pre></details>`;
     $("#res").querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => guard(async () => {
       const r = await S.dev.sh(`am start -n ${q(m.package + "/" + b.dataset.start)}`);
       toast(r.trim().split("\n").pop()); log("เปิด activity", b.dataset.start + " → " + r.trim().split("\n").pop());
     }, b)));
-    $("#dlm").onclick = () => download("AndroidManifest.xml", axmlToText(a.manifest), "text/xml");
+    $("#dlm").onclick = () => download("AndroidManifest.xml", axmlToText(a.manifest, "", names), "text/xml");
+    if (r) {
+      const showStr = () => {
+        const lang = $("#sl").value, k = $("#sq").value.trim().toLowerCase();
+        const rows = [];
+        let total = 0;
+        for (const [name, o] of r.strings) {
+          if (!(lang in o)) continue;
+          const v = resolveRef(o[lang], names);
+          if (k && !name.toLowerCase().includes(k) && !String(v).toLowerCase().includes(k)) continue;
+          if (++total <= 300) rows.push(`<tr><td><code>${esc(name)}</code></td><td>${esc(v)}</td></tr>`);
+        }
+        $("#sres").innerHTML = `<table class="tbl small"><tbody>${rows.join("")}</tbody></table>${total > 300 ? `<p class="muted small" style="padding:6px 10px">… +${(total - 300).toLocaleString()}</p>` : ""}`;
+      };
+      $("#sq").oninput = showStr; $("#sl").onchange = showStr; showStr();
+      $("#sdl").onclick = () => download(`strings${$("#sl").value ? "-" + $("#sl").value : ""}.xml`, stringsXml(r.strings, $("#sl").value), "text/xml");
+      const xmlText = (key) => { try { return axmlToText(parseAxml(a.files[xmls.get(key)]), "", names); } catch (e) { return String(e.message || e); } };
+      const showXml = () => { const key = $("#lsel").value; $("#lxml").textContent = key ? `<!-- ${xmls.get(key)} -->\n` + xmlText(key) : ""; };
+      const fillXml = () => {
+        const k = $("#lq").value.trim().toLowerCase();
+        $("#lsel").innerHTML = [...xmls.keys()].filter((n) => !k || n.toLowerCase().includes(k)).map((n) => `<option>${esc(n)}</option>`).join("");
+        showXml();
+      };
+      $("#lq").oninput = fillXml; $("#lsel").onchange = showXml; fillXml();
+      $("#ldl").onclick = () => { const key = $("#lsel").value; if (key) download(key.replace("/", "-") + ".xml", xmlText(key), "text/xml"); };
+    }
   };
   showSplits(); renderRes();
 };

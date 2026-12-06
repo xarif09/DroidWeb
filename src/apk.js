@@ -14,7 +14,29 @@ const ATTR_IDS = {
   0x01010270: "targetSdkVersion", 0x01010280: "allowBackup", 0x01010527: "networkSecurityConfig",
   0x010104ec: "usesCleartextTraffic", 0x01010018: "authorities", 0x01010024: "value",
   0x01010026: "scheme", 0x01010028: "host",
+  // attribute ที่พบบ่อยใน layout (ใช้เมื่อ APK ตัดชื่อ attribute ออก)
+  0x010100d0: "id", 0x010100f4: "layout_width", 0x010100f5: "layout_height", 0x0101014f: "text",
+  0x010100c4: "orientation", 0x010100af: "gravity", 0x010100b3: "layout_gravity", 0x01010181: "layout_weight",
+  0x010100d4: "background", 0x01010119: "src", 0x01010150: "hint", 0x01010095: "textSize", 0x01010098: "textColor",
+  0x010100dc: "visibility", 0x0101026f: "onClick", 0x01010273: "contentDescription", 0x01010220: "inputType",
+  0x010100d5: "padding", 0x010100f6: "layout_margin", 0x01010000: "theme", 0x01010034: "textAppearance",
 };
+const UNITS = ["px", "dp", "sp", "pt", "in", "mm"];
+const RADIX = [1, 1 / 128, 1 / 32768, 1 / 8388608];
+const SIZES = { layout_width: 1, layout_height: 1 };
+/** แปลงค่า Res_value ที่ไม่ใช่ string ให้อ่านได้ */
+function fmtValue(dataType, data, signed, name) {
+  if (dataType === 0x12) return data !== 0;
+  if (dataType === 0x10) return SIZES[name] && (signed === -1 || signed === -2) ? (signed === -1 ? "match_parent" : "wrap_content") : signed;
+  if (dataType === 0x11) return "0x" + data.toString(16);
+  if (dataType === 0x01) return data ? "@0x" + data.toString(16) : "@null";
+  if (dataType === 0x02) return "?0x" + data.toString(16);
+  if (dataType === 0x04) return new Float32Array(new Uint32Array([data]).buffer)[0];
+  if (dataType === 0x05) return +((signed >> 8) * RADIX[(data >> 4) & 3]).toFixed(2) + (UNITS[data & 0xf] || "");
+  if (dataType === 0x06) return +((signed >> 8) * RADIX[(data >> 4) & 3] * 100).toFixed(2) + (data & 0xf ? "%p" : "%");
+  if (dataType >= 0x1c && dataType <= 0x1f) return "#" + data.toString(16).padStart(8, "0");
+  return data;
+}
 
 export function parseAxml(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -47,12 +69,8 @@ export function parseAxml(buf) {
         const data = u32(a + 16);
         let v;
         if (raw !== 0xffffffff) v = strings[raw];
-        else if (dataType === 0x12) v = data !== 0;
-        else if (dataType === 0x10) v = dv.getInt32(a + 16, true);
-        else if (dataType === 0x11) v = "0x" + data.toString(16);
-        else if (dataType === 0x01) v = "@0x" + data.toString(16);
         else if (dataType === 0x03) v = strings[data];
-        else v = data;
+        else v = fmtValue(dataType, data, dv.getInt32(a + 16, true), an);
         el.attrs[an] = v;
       }
       stack[stack.length - 1].children.push(el);
@@ -65,7 +83,7 @@ export function parseAxml(buf) {
   return root.children[0];
 }
 
-function readStringPool(buf, dv, off) {
+export function readStringPool(buf, dv, off) {
   const u32 = (o) => dv.getUint32(o, true);
   const headerSize = dv.getUint16(off + 2, true);
   const count = u32(off + 8);
@@ -90,11 +108,20 @@ function readStringPool(buf, dv, off) {
   return out;
 }
 
-export function axmlToText(el, indent = "") {
+/** แปลง @0x7f0a0012 → @string/app_name ด้วยตารางชื่อจาก resources.arsc (ถ้ามี) */
+export function resolveRef(v, names) {
+  if (typeof v !== "string" || !names) return v;
+  const m = /^([@?])0x([0-9a-f]+)$/.exec(v);
+  if (!m) return v;
+  const n = names.get(parseInt(m[2], 16));
+  return n ? m[1] + n : m[2].length === 7 && m[2][0] === "1" ? m[1] + "android:0x" + m[2] : v;
+}
+
+export function axmlToText(el, indent = "", names) {
   if (!el) return "";
-  const attrs = Object.entries(el.attrs).map(([k, v]) => ` ${k}="${v}"`).join("");
+  const attrs = Object.entries(el.attrs).map(([k, v]) => ` ${k}="${resolveRef(v, names)}"`).join("");
   if (!el.children.length) return `${indent}<${el.tag}${attrs} />\n`;
-  return `${indent}<${el.tag}${attrs}>\n` + el.children.map((c) => axmlToText(c, indent + "  ")).join("") + `${indent}</${el.tag}>\n`;
+  return `${indent}<${el.tag}${attrs}>\n` + el.children.map((c) => axmlToText(c, indent + "  ", names)).join("") + `${indent}</${el.tag}>\n`;
 }
 
 const A = (el, k) => el.attrs[k] ?? el.attrs["android:" + k];
