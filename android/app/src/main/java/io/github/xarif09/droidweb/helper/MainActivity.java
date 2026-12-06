@@ -2,6 +2,7 @@ package io.github.xarif09.droidweb.helper;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -48,7 +49,7 @@ public class MainActivity extends Activity implements PairService.Listener {
         root.addView(text(L.t("ครั้งถัดไป (เคยจับคู่แล้ว)", "Next times (already paired)"), 18, true));
         root.addView(text(L.t("เปิดสวิตช์ “การแก้ไขข้อบกพร่องแบบไร้สาย” ไว้ แล้วกดปุ่มนี้ ต้องกดใหม่ทุกครั้งหลังรีบูตมือถือ",
                 "Keep “Wireless debugging” on and press this button. Press it again after every reboot."), 14, false));
-        root.addView(button(L.t("เปิด ADB ผ่าน Wi-Fi (พอร์ต 5555)", "Enable ADB over Wi-Fi (port 5555)"), v -> { if (askNotifications()) PairService.send(this, PairService.ACTION_ENABLE); }));
+        root.addView(button(L.t("เปิด ADB ผ่าน Wi-Fi (พอร์ต 5555)", "Enable ADB over Wi-Fi (port 5555)"), v -> { if (!developerOptionsOn()) explainDeveloperOptions(); else if (askNotifications()) PairService.send(this, PairService.ACTION_ENABLE); }));
         root.addView(button(L.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Open Developer options"), v -> openDeveloperOptions()));
 
         root.addView(text(L.t("ถ้าการแจ้งเตือนไม่ขึ้น: ใส่รหัสตรงนี้แทนได้ (ต้องใช้โหมดแบ่งจอ เพราะหน้าจับคู่จะปิดเมื่อสลับแอป)",
@@ -90,6 +91,7 @@ public class MainActivity extends Activity implements PairService.Listener {
     }
 
     private void startPairing() {
+        if (!developerOptionsOn()) { explainDeveloperOptions(); return; }
         if (!askNotifications()) return;
         PairService.send(this, PairService.ACTION_PAIR);
         openDeveloperOptions();
@@ -105,14 +107,58 @@ public class MainActivity extends Activity implements PairService.Listener {
         return true;
     }
 
+    /** ตัวเลือกสำหรับนักพัฒนาถูกเปิดไว้แล้วหรือยัง (ถ้ายัง ระบบจะไม่ยอมเปิดหน้านั้นให้) */
+    private boolean developerOptionsOn() {
+        return Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0;
+    }
+
     private void openDeveloperOptions() {
+        if (!developerOptionsOn()) { explainDeveloperOptions(); return; }
         try {
-            startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            // พาไปที่แถว "การแก้ไขข้อบกพร่องแบบไร้สาย" (เครื่องที่ไม่รองรับจะเปิดหน้าตามปกติ)
+            Bundle args = new Bundle();
+            args.putString(":settings:fragment_args_key", "toggle_adb_wireless");
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                    .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+                    .putExtra(":settings:show_fragment_args", args)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Exception e) {
-            Toast.makeText(this, L.t("ยังไม่ได้เปิดตัวเลือกสำหรับนักพัฒนา: ไปที่ ตั้งค่า → เกี่ยวกับโทรศัพท์ แล้วแตะ “หมายเลขบิลด์” 7 ครั้ง",
-                    "Developer options are off: go to Settings → About phone and tap “Build number” 7 times"), Toast.LENGTH_LONG).show();
-            try { startActivity(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)); } catch (Exception ignored) {}
+            explainDeveloperOptions();
         }
+    }
+
+    /** เครื่องนี้ยังไม่ได้เปิดตัวเลือกสำหรับนักพัฒนา: บอกวิธีเปิด แล้วพาไปหน้าเกี่ยวกับโทรศัพท์ */
+    private void explainDeveloperOptions() {
+        String msg = L.t("มือถือเครื่องนี้ยังไม่ได้เปิด “ตัวเลือกสำหรับนักพัฒนา” ต้องเปิดก่อนหนึ่งครั้ง:
+
+"
+                + "1. กด “ไปที่เกี่ยวกับโทรศัพท์”
+"
+                + "2. แตะ “ข้อมูลซอฟต์แวร์” (Samsung) — ยี่ห้ออื่นข้ามข้อนี้
+"
+                + "3. แตะ “หมายเลขบิวด์” ติดกัน 7 ครั้ง แล้วใส่รหัสล็อกหน้าจอ
+"
+                + "4. กลับมาที่แอปนี้ แล้วกด “เริ่มจับคู่” อีกครั้ง",
+                "Developer options are not turned on for this phone yet. Turn them on once:
+
+"
+                + "1. Press “Go to About phone”
+"
+                + "2. Tap “Software information” (Samsung) — skip on other brands
+"
+                + "3. Tap “Build number” 7 times in a row, then enter your screen lock
+"
+                + "4. Come back to this app and press “Start pairing” again");
+        status.setText(msg);
+        new AlertDialog.Builder(this)
+                .setTitle(L.t("ต้องเปิดตัวเลือกสำหรับนักพัฒนาก่อน", "Turn on Developer options first"))
+                .setMessage(msg)
+                .setPositiveButton(L.t("ไปที่เกี่ยวกับโทรศัพท์", "Go to About phone"), (d, w) -> {
+                    try { startActivity(new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)); }
+                    catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {} }
+                })
+                .setNegativeButton(L.t("ปิด", "Close"), null)
+                .show();
     }
 
     private TextView text(String s, int sp, boolean bold) {
