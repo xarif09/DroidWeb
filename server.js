@@ -9,16 +9,36 @@ import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
 import { WebSocketServer } from "ws";
 
-const VERSION = 2;
+const VERSION = 3;
+// โหมด LAN (npm run lan): เปิดให้อุปกรณ์อื่นในวงเดียวกัน เช่น มือถือ เปิดหน้าเว็บจาก PC เครื่องนี้ได้ โดยต้องใส่รหัส
+const LAN = process.env.DROIDWEB_LAN === "1" || process.argv.includes("--lan");
+const CODE = LAN ? String(crypto.randomInt(100000, 1000000)) : null;
+const isLoopback = (a = "") => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 const PORT = +process.env.PORT || 8765;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "dist");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
 // เว็บที่ใช้ helper นี้ได้: หน้า localhost และเว็บออนไลน์บน GitHub Pages (เพิ่มได้ด้วย env DROIDWEB_ORIGINS คั่นด้วย ,)
 const EXTRA = (process.env.DROIDWEB_ORIGINS || "https://xarif09.github.io").split(",").map((s) => s.trim()).filter(Boolean);
-const originOk = (o) => !!o && (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || EXTRA.includes(o));
+const originOk = (o) => !!o && (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || EXTRA.includes(o)
+  || (LAN && lanInterfaces().some((i) => o === `http://${i.address}:${PORT}`)));
+const fails = new Map();
+/** เครื่องนี้เองผ่านเสมอ; เครื่องอื่นในวง LAN ต้องมีรหัส (เฉพาะโหมด LAN) */
+function authed(req, url) {
+  if (isLoopback(req.socket.remoteAddress)) return true;
+  if (!LAN) return false;
+  // กันเดารหัส: ผิด 10 ครั้งจาก IP เดียวกัน พัก 5 นาที
+  const ip = req.socket.remoteAddress, f = fails.get(ip);
+  if (f && f.n >= 10 && Date.now() - f.t < 300000) return false;
+  const k = String(url.searchParams.get("k") || "");
+  const ok = k.length === CODE.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(CODE));
+  if (ok) fails.delete(ip);
+  else if (k) fails.set(ip, { n: (f && Date.now() - f.t < 300000 ? f.n : 0) + 1, t: Date.now() });
+  return ok;
+}
 
 const isPrivateV4 = (ip) => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) && net.isIPv4(ip);
 const portOk = (p) => Number.isInteger(p) && p >= 5555 && p <= 5685; // พอร์ต adb tcpip และ emulator
@@ -86,8 +106,14 @@ export async function handleApi(req, res) {
   }
   if (req.method === "OPTIONS") { res.writeHead(204, h).end(); return true; }
   try {
-    if (url.pathname === "/api/status") {
-      res.writeHead(200, h).end(JSON.stringify({ app: "droidweb-helper", version: VERSION, hostname: os.hostname(), interfaces: lanInterfaces() }));
+    if (!authed(req, url)) {
+      res.writeHead(401, h).end(JSON.stringify({ app: "droidweb-helper", error: "code required", needCode: true }));
+    } else if (url.pathname === "/api/status") {
+      res.writeHead(200, h).end(JSON.stringify({ app: "droidweb-helper", version: VERSION, hostname: os.hostname(), interfaces: lanInterfaces(), lan: LAN }));
+    } else if (url.pathname === "/api/genkey") {
+      // หน้า http ในวง LAN ไม่มี WebCrypto จึงขอ RSA key สำหรับ ADB จาก helper (เก็บไว้ในเบราว์เซอร์นั้น ไม่เก็บที่ helper)
+      const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 65537 });
+      res.writeHead(200, h).end(JSON.stringify({ pkcs8: privateKey.export({ type: "pkcs8", format: "der" }).toString("base64") }));
     } else if (url.pathname === "/api/scan") {
       const port = +(url.searchParams.get("port") || 5555);
       if (!portOk(port)) throw new Error("bad port");
@@ -109,7 +135,7 @@ export function attachBridge(httpServer) {
     if (!originOk(req.headers.origin)) { socket.destroy(); return; }
     const host = url.searchParams.get("host") || "127.0.0.1";
     const port = +url.searchParams.get("port");
-    if (!isPrivateV4(host) || !portOk(port)) { socket.destroy(); return; }
+    if (!authed(req, url) || !isPrivateV4(host) || !portOk(port)) { socket.destroy(); return; }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const tcp = net.connect(port, host);
       tcp.setNoDelay(true);
@@ -140,8 +166,13 @@ const server = http.createServer(async (req, res) => {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   attachBridge(server);
-  server.listen(PORT, "127.0.0.1", () => {
+  server.listen(PORT, LAN ? "0.0.0.0" : "127.0.0.1", () => {
     console.log(`DroidWeb helper พร้อมใช้งาน: http://localhost:${PORT}`);
+    if (LAN) {
+      console.log("\nโหมด LAN เปิดอยู่ — เปิดจากมือถือ/เครื่องอื่นในวงเดียวกันได้ที่:");
+      for (const i of lanInterfaces()) console.log(`  http://${i.address}:${PORT}/?k=${CODE}   (${i.name})`);
+      console.log(`รหัสเข้าใช้: ${CODE}  (เปลี่ยนทุกครั้งที่เริ่มใหม่; ถ้า Windows Firewall ถาม ให้อนุญาตเฉพาะเครือข่ายส่วนตัว)\n`);
+    }
     console.log(`เว็บออนไลน์ใช้ helper นี้ได้ด้วย: ${EXTRA.join(", ")}`);
     console.log(`เครือข่ายที่จะสแกน: ${lanInterfaces().map((i) => `${i.name} ${i.address}`).join(", ") || "-"}`);
   });

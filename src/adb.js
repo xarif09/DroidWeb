@@ -16,7 +16,18 @@ import {
 } from "@yume-chan/stream-extra";
 import { Uint8ArrayExactReadable, EmptyUint8Array } from "@yume-chan/struct";
 
-const credentialStore = new AdbWebCredentialStore("DroidWeb");
+// หน้า https / localhost ใช้ WebCrypto สร้าง key เอง; หน้า http ในวง LAN ไม่มี WebCrypto จึงขอ key จาก helper แล้วเก็บใน localStorage
+class HelperCredentialStore {
+  #load() { try { return JSON.parse(localStorage.getItem("droidweb.adbkeys") || "[]"); } catch { return []; } }
+  #toKey(b64) { return { buffer: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), name: "droidweb@lan" }; }
+  async generateKey() {
+    const { pkcs8 } = await helperGet("/api/genkey", 15000);
+    localStorage.setItem("droidweb.adbkeys", JSON.stringify([pkcs8]));
+    return this.#toKey(pkcs8);
+  }
+  *iterateKeys() { for (const k of this.#load()) yield this.#toKey(k); }
+}
+const credentialStore = globalThis.crypto?.subtle ? new AdbWebCredentialStore("DroidWeb") : new HelperCredentialStore();
 
 export const webUsbSupported = () => !!AdbDaemonWebUsbDeviceManager.BROWSER;
 
@@ -102,21 +113,34 @@ export async function connectUsb() {
 }
 
 // ---------- helper บน PC (server.js) สำหรับ Wi-Fi / emulator ----------
-const LOCAL_PAGE = /^(localhost|127.0.0.1|[::1])$/.test(location.hostname);
+const LOOPBACK_PAGE = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+/** หน้านี้เปิดจาก helper ในโหมด LAN (http://192.168.x.x:8765) */
+export const LAN_PAGE = location.protocol === "http:" && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
 /** ที่อยู่ของ helper: ถ้าหน้านี้เสิร์ฟจาก helper เองใช้ origin เดิม ไม่งั้นลองที่ 127.0.0.1:8765 ของเครื่องนี้ */
-export const HELPER_BASE = LOCAL_PAGE ? location.origin : "http://127.0.0.1:8765";
+export const HELPER_BASE = LOOPBACK_PAGE || LAN_PAGE ? location.origin : "http://127.0.0.1:8765";
+
+// รหัสเข้าใช้ของโหมด LAN: มากับลิงก์ (?k=123456) แล้วจำไว้ในเบราว์เซอร์
+let code = "";
+try {
+  const u = new URL(location.href);
+  code = u.searchParams.get("k") || localStorage.getItem("droidweb.code") || "";
+  if (u.searchParams.has("k")) { localStorage.setItem("droidweb.code", code); u.searchParams.delete("k"); history.replaceState(null, "", u); }
+} catch {}
+export function setHelperCode(c) { code = String(c).trim(); try { localStorage.setItem("droidweb.code", code); } catch {} }
+const withCode = (path) => (code ? path + (path.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(code) : path);
 
 async function helperGet(path, timeoutMs) {
-  const r = await fetch(HELPER_BASE + path, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+  const r = await fetch(HELPER_BASE + withCode(path), { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+  if (r.status === 401) throw Object.assign(new Error("รหัสเข้าใช้ helper ไม่ถูกต้อง"), { needCode: true });
   if (!r.ok) throw new Error("helper ตอบ " + r.status);
   return r.json();
 }
-/** คืนข้อมูล helper หรือ null ถ้าไม่ได้รันอยู่ */
+/** คืนข้อมูล helper, { needCode: true } ถ้าต้องใส่รหัส, หรือ null ถ้าไม่ได้รันอยู่ */
 export async function helperStatus() {
   try {
     const s = await helperGet("/api/status", 1500);
     return s.app === "droidweb-helper" ? s : null;
-  } catch { return null; }
+  } catch (e) { return e.needCode ? { needCode: true } : null; }
 }
 /** สแกนหาเครื่องที่เปิด ADB ผ่าน Wi-Fi ในวง LAN เดียวกับ PC + emulator */
 export async function scanLan(port = 5555) {
@@ -126,7 +150,7 @@ export async function scanLan(port = 5555) {
 /** เชื่อมต่อ adbd ผ่าน TCP (Wi-Fi หรือ emulator) โดยให้ helper เป็นสะพาน */
 export async function connectTcp(host, port = 5555) {
   const ws = HELPER_BASE.replace(/^http/, "ws");
-  const conn = await createWsConnection(`${ws}/bridge?host=${encodeURIComponent(host)}&port=${port}`);
+  const conn = await createWsConnection(ws + withCode(`/bridge?host=${encodeURIComponent(host)}&port=${port}`));
   try {
     return await authenticate(`${host}:${port}`, conn);
   } catch (e) {

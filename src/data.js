@@ -44,6 +44,11 @@ export async function snapshot(dev, pkg, mode, { includeCache = false, onStatus 
 }
 
 async function hash(bytes) {
+  if (!globalThis.crypto?.subtle) { // หน้า http ในวง LAN: ใช้ FNV-1a แทน (แค่ใช้เทียบว่าไฟล์เปลี่ยนไหม)
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(16) + "-" + bytes.length;
+  }
   const d = await crypto.subtle.digest("SHA-1", bytes);
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

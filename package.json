@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "start": "vite build && node server.js",
-    "serve": "node server.js"
+    "serve": "node server.js",
+    "lan": "vite build && node server.js --lan"
   },
   "keywords": [],
   "author": "",

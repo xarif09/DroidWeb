@@ -1,5 +1,6 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, scanLan, Device, webUsbSupported, q } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
+const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
 import { unzipApk, parseAxml, summarizeManifest, axmlToText, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
 import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diffDb, openDb, dbTables } from "./data.js";
 import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
@@ -163,7 +164,7 @@ async function detectLan({ auto = false, quiet = false } = {}) {
   if (S.view === "wifi") go("wifi");
   try {
     S.helper = await helperStatus();
-    if (!S.helper) { S.lan = []; return; }
+    if (!S.helper || S.helper.needCode) { S.lan = []; return; }
     const r = await scanLan(5555);
     S.lan = r.devices;
     renderHeader();
@@ -179,6 +180,13 @@ async function detectLan({ auto = false, quiet = false } = {}) {
 }
 
 VIEWS.wifi = (el) => {
+  if (S.helper?.needCode) {
+    el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2><div class="card"><h3>ใส่รหัสเข้าใช้</h3>
+      <p>ดูรหัส 6 หลักในหน้าต่างที่รัน <code>npm run lan</code> บน PC (รหัสเปลี่ยนทุกครั้งที่เริ่มใหม่)</p>
+      <div class="row"><input id="code" inputmode="numeric" maxlength="6" placeholder="รหัส 6 หลัก" style="width:10em"><button id="codeok">ยืนยัน</button></div></div>`;
+    $("#codeok").onclick = () => { setHelperCode($("#code").value); detectLan(); };
+    return;
+  }
   const h = S.helper;
   const rows = [...S.lan];
   for (const k of known.list()) if (!rows.some((d) => d.host === k.host && d.port === k.port)) rows.push({ ...k, kind: "offline" });
@@ -186,6 +194,12 @@ VIEWS.wifi = (el) => {
   <div class="card">${h
     ? `<b>พบ DroidWeb helper บน PC “${esc(h.hostname)}”</b> <span class="tag ok">พร้อม</span>
        <p class="small muted">เครือข่ายของ PC: ${h.interfaces.map((i) => `${esc(i.name)} <code>${esc(i.address)}</code>`).join(" · ") || "ไม่พบการ์ดเครือข่ายภายใน"}</p>`
+    : MOBILE ? `<h3>ใช้ Wi-Fi จากมือถือต้องเปิดผ่าน PC</h3>
+       <p>เบราว์เซอร์บนมือถือต่อไปหามือถือเครื่องอื่นผ่าน Wi-Fi เองไม่ได้ ต้องให้ PC ในวงเดียวกันเป็นตัวกลาง:</p>
+       <ol class="steps"><li>บน PC รัน <code>npm run lan</code> ในโฟลเดอร์ DroidWeb</li>
+       <li>หน้าต่างนั้นจะแสดงลิงก์ เช่น <code>http://192.168.1.160:8765/?k=123456</code></li>
+       <li>เปิดลิงก์นั้นในเบราว์เซอร์ของมือถือเครื่องนี้ (ต้องอยู่ Wi-Fi วงเดียวกับ PC)</li></ol>
+       <p class="small muted">หน้านี้ (เว็บออนไลน์) บนมือถือยังใช้ “เชื่อมต่อ USB” ผ่านสาย OTG ได้ตามปกติ</p>`
     : `<h3>ไม่พบ helper บนเครื่องนี้</h3>
        <p>เบราว์เซอร์เปิดการเชื่อมต่อ TCP ไปหามือถือเองไม่ได้ จึงต้องมีตัวช่วยเล็ก ๆ รันบน PC เครื่องที่เปิดหน้านี้ (ใช้ร่วมกับเว็บออนไลน์ได้):</p>
        <pre class="code">git clone https://github.com/xarif09/DroidWeb
@@ -935,7 +949,8 @@ if ("serviceWorker" in navigator && !import.meta.env.DEV) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 $("#menu").onclick = () => $("#sidebar").classList.toggle("open");
-if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอร์นี้ไม่รองรับ WebUSB — ใช้ <b>Chrome</b> หรือ <b>Edge</b> บน PC (ยังใช้หน้าวิเคราะห์ APK จากไฟล์ได้)`;
+if (LAN_PAGE) $("#warn").innerHTML = `หน้านี้เปิดผ่าน PC ในวง LAN — ใช้ได้เฉพาะการเชื่อมต่อผ่าน <b>Wi-Fi</b> (USB ต้องเปิดจาก https หรือ localhost)`;
+else if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอร์นี้ไม่รองรับ WebUSB — ใช้ <b>Chrome</b> หรือ <b>Edge</b> บน PC (ยังใช้หน้าวิเคราะห์ APK จากไฟล์ได้)`;
 initI18n(() => { renderHeader(); go(S.view); });
 window.__dw = { S, go, missing }; // ไว้ตรวจ/ดีบักจาก console
 renderHeader();

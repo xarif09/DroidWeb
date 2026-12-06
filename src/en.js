@@ -78,6 +78,23 @@ export const DICT = {
   "ปิดโหมด Wi-Fi แล้ว": "Wi-Fi mode disabled",
   "ต่อ helper บน PC ไม่ได้ ตรวจว่ารัน `npm start` อยู่": "Cannot reach the PC helper. Check that `npm start` is running",
 
+  // ----- โหมด LAN -----
+  "ใส่รหัสเข้าใช้": "Enter the access code",
+  "ดูรหัส 6 หลักในหน้าต่างที่รัน": "Find the 6-digit code in the window running",
+  "บน PC (รหัสเปลี่ยนทุกครั้งที่เริ่มใหม่)": "on the PC (it changes on every start)",
+  "รหัส 6 หลัก": "6-digit code",
+  "ยืนยัน": "Confirm",
+  "รหัสเข้าใช้ helper ไม่ถูกต้อง": "Wrong helper access code",
+  "ใช้ Wi-Fi จากมือถือต้องเปิดผ่าน PC": "Wi-Fi from a phone must go through a PC",
+  "เบราว์เซอร์บนมือถือต่อไปหามือถือเครื่องอื่นผ่าน Wi-Fi เองไม่ได้ ต้องให้ PC ในวงเดียวกันเป็นตัวกลาง:": "A phone browser cannot reach another phone over Wi-Fi by itself; a PC on the same network must relay:",
+  "บน PC รัน": "On the PC run",
+  "ในโฟลเดอร์ DroidWeb": "in the DroidWeb folder",
+  "หน้าต่างนั้นจะแสดงลิงก์ เช่น": "That window prints a link such as",
+  "เปิดลิงก์นั้นในเบราว์เซอร์ของมือถือเครื่องนี้ (ต้องอยู่ Wi-Fi วงเดียวกับ PC)": "Open that link in this phone's browser (same Wi-Fi as the PC)",
+  "หน้านี้ (เว็บออนไลน์) บนมือถือยังใช้ “เชื่อมต่อ USB” ผ่านสาย OTG ได้ตามปกติ": "This hosted page on a phone can still use “Connect USB” with an OTG cable",
+  "หน้านี้เปิดผ่าน PC ในวง LAN — ใช้ได้เฉพาะการเชื่อมต่อผ่าน": "This page is served by a PC on the LAN — only",
+  "(USB ต้องเปิดจาก https หรือ localhost)": "connections work here (USB needs https or localhost)",
+
   // ----- เชื่อมต่อ -----
   "อุปกรณ์ตัดการเชื่อมต่อ": "Device disconnected",
   "ต้องเชื่อมต่ออุปกรณ์ก่อน": "Connect a device first",
