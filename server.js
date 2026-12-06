@@ -14,7 +14,7 @@ import { execFile } from "node:child_process";
 import { WebSocketServer } from "ws";
 import qrcode from "qrcode-generator";
 
-const VERSION = 4;
+const VERSION = 5;
 // โหมด LAN (npm run lan): เปิดให้อุปกรณ์อื่นในวงเดียวกัน เช่น มือถือ เปิดหน้าเว็บจาก PC เครื่องนี้ได้ โดยต้องใส่รหัส
 const LAN = process.env.DROIDWEB_LAN === "1" || process.argv.includes("--lan");
 const CODE = LAN ? String(crypto.randomInt(100000, 1000000)) : null;
@@ -28,6 +28,9 @@ const EXTRA = (process.env.DROIDWEB_ORIGINS || "https://xarif09.github.io").spli
 const originOk = (o) => !!o && (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(o) || EXTRA.includes(o)
   || (LAN && lanInterfaces().some((i) => o === `http://${i.address}:${PORT}`)));
 const fails = new Map();
+// อุปกรณ์ในวง LAN ที่เปิดหน้าเว็บจาก helper นี้ (เช่น มือถือที่สแกน QR) — รู้ IP ทันทีโดยไม่ต้องสแกนทั้งวง
+const peers = new Map();
+const cleanIp = (a = "") => a.replace(/^::ffff:/, "");
 /** เครื่องนี้เองผ่านเสมอ; เครื่องอื่นในวง LAN ต้องมีรหัส (เฉพาะโหมด LAN) */
 function authed(req, url) {
   if (isLoopback(req.socket.remoteAddress)) return true;
@@ -149,6 +152,27 @@ export async function handleApi(req, res) {
     } else if (url.pathname === "/api/status") {
       // ลิงก์พร้อมรหัสส่งให้เฉพาะหน้าที่เปิดบน PC เครื่องนี้เอง (ใช้สร้าง QR ให้มือถือสแกน)
       res.writeHead(200, h).end(JSON.stringify({ app: "droidweb-helper", version: VERSION, hostname: os.hostname(), interfaces: lanInterfaces(), lan: LAN, lanUrls: isLoopback(req.socket.remoteAddress) ? lanUrls() : [] }));
+    } else if (url.pathname === "/api/hello") {
+      // หน้าเว็บที่เปิดจากเครื่องอื่นในวง LAN แจ้งตัว: helper จำ IP ไว้ และบอกกลับว่าเครื่องนั้นเปิด ADB ผ่าน Wi-Fi อยู่หรือไม่
+      const ip = cleanIp(req.socket.remoteAddress);
+      let out = { ip: null, adb: false, hostname: os.hostname() };
+      if (!isLoopback(req.socket.remoteAddress) && isPrivateV4(ip)) {
+        const adb = await probe(ip, 5555, 600);
+        if (!peers.has(ip)) console.log(`อุปกรณ์ ${ip} เปิดหน้าเว็บผ่าน QR/ลิงก์ (ADB ผ่าน Wi-Fi: ${adb ? "เปิด" : "ปิด"})`);
+        peers.set(ip, { ip, ua: String(req.headers["user-agent"] || "").slice(0, 300), t: Date.now(), adb });
+        out = { ...out, ip, adb };
+      }
+      res.writeHead(200, h).end(JSON.stringify(out));
+    } else if (url.pathname === "/api/peers") {
+      // ให้เฉพาะหน้าที่เปิดบน PC เครื่องนี้เอง
+      if (!isLoopback(req.socket.remoteAddress)) { res.writeHead(403, h).end('{"error":"local only"}'); return true; }
+      const list = [];
+      for (const [ip, p] of peers) {
+        if (Date.now() - p.t > 30 * 60000) { peers.delete(ip); continue; }
+        p.adb = await probe(ip, 5555, 400);
+        list.push({ ip, adb: p.adb, t: p.t, android: /Android/i.test(p.ua), os: (p.ua.match(/Android [\d.]+/) || p.ua.match(/iPhone|iPad|Windows|Mac OS X|Linux/) || [""])[0] });
+      }
+      res.writeHead(200, h).end(JSON.stringify({ peers: list }));
     } else if (url.pathname === "/api/genkey") {
       // หน้า http ในวง LAN ไม่มี WebCrypto จึงขอ RSA key สำหรับ ADB จาก helper (เก็บไว้ในเบราว์เซอร์นั้น ไม่เก็บที่ helper)
       const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 65537 });

@@ -1,5 +1,5 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
 import { unzipApk, parseAxml, summarizeManifest, axmlToText, resolveRef, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
 import { parseArsc, mergeArsc, stringsXml, elfInfo } from "./res.js";
@@ -21,7 +21,7 @@ const S = {
   view: "overview",
   stoppers: [],     // ฟังก์ชันหยุดงานเบื้องหลังเมื่อเปลี่ยนหน้า
   helper: null,     // ข้อมูล helper บน PC (null = ไม่พบ)
-  lan: [],          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
+  lan: [], peers: [], self: null,          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
   scanning: false,
   via: null,        // "usb" | "wifi"
 };
@@ -183,6 +183,8 @@ async function detectLan({ auto = false, quiet = false } = {}) {
   try {
     S.helper = await helperStatus();
     if (!S.helper || S.helper.needCode) { S.lan = []; return; }
+    // เปิดจากมือถือผ่าน QR/ลิงก์ LAN: แจ้งตัวกับ PC เพื่อให้ PC รู้ IP ของเครื่องนี้ทันที
+    if (LAN_PAGE) S.self = await helperHello().catch(() => null);
     const r = await scanLan(5555);
     S.lan = r.devices; S.lanHosts = r.hosts;
     renderHeader();
@@ -197,6 +199,24 @@ async function detectLan({ auto = false, quiet = false } = {}) {
   finally { S.scanning = false; if (S.view === "wifi") go("wifi"); }
 }
 
+/** (หน้าบน PC) คอยดูว่ามีมือถือสแกน QR เข้ามาหรือยัง ถ้าเครื่องนั้นเปิด ADB ผ่าน Wi-Fi อยู่ก็เชื่อมต่อให้เลย */
+const peerTried = new Set();
+async function pollPeers() {
+  let list;
+  try { list = (await helperPeers()).peers; } catch { return; }
+  const before = JSON.stringify(S.peers);
+  for (const p of list) if (!S.peers.some((x) => x.ip === p.ip)) toast(`${p.os || "อุปกรณ์"} ${p.ip} สแกน QR เข้ามาแล้ว`, "ok");
+  S.peers = list;
+  const ready = list.find((p) => p.adb && !peerTried.has(p.ip));
+  if (ready && !S.dev && autoWifi()) {
+    peerTried.add(ready.ip);
+    try { await connectWifi(ready.ip, 5555); } catch (e) { toast(e.message, "error"); }
+    return;
+  }
+  // วาดใหม่เมื่อข้อมูลเปลี่ยน (เว้นตอนผู้ใช้กำลังพิมพ์ในช่องกรอก)
+  if (before !== JSON.stringify(list) && S.view === "wifi" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) go("wifi");
+}
+
 VIEWS.wifi = (el) => {
   if (S.helper?.needCode) {
     el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2><div class="card"><h3>ใส่รหัสเข้าใช้</h3>
@@ -206,9 +226,19 @@ VIEWS.wifi = (el) => {
     return;
   }
   const h = S.helper;
-  const rows = [...S.lan];
+  const me = S.self?.ip ? S.self : null;
+  const rows = S.lan.map((d) => ({ ...d, qr: S.peers.some((p) => p.ip === d.host) }));
+  for (const p of S.peers) if (!rows.some((d) => d.host === p.ip)) rows.push({ host: p.ip, port: 5555, kind: "peer", os: p.os });
+  if (h && !LAN_PAGE && h.lan) { const t = setInterval(pollPeers, 3000); S.stoppers.push(() => clearInterval(t)); if (!S.peers.length) pollPeers(); }
   for (const k of known.list()) if (!rows.some((d) => d.host === k.host && d.port === k.port)) rows.push({ ...k, kind: "offline" });
   el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>
+  ${me ? `<div class="card"><h3>มือถือเครื่องนี้</h3>
+    <p>PC “${esc(me.hostname)}” เห็นเครื่องนี้แล้วที่ <code>${esc(me.ip)}</code> ${me.adb ? '<span class="tag ok">ADB ผ่าน Wi-Fi เปิดอยู่</span>' : '<span class="tag warn">ADB ผ่าน Wi-Fi ยังปิด</span>'}</p>
+    ${me.adb ? `<p class="small muted">หน้า Wi-Fi บน PC จะเชื่อมต่อเครื่องนี้ให้เอง (กด “อนุญาต” บนมือถือเมื่อมีหน้าต่างถาม) หรือจะควบคุมเครื่องนี้จากหน้านี้เลยก็ได้</p>
+      <div class="row"><button id="selfc">เชื่อมต่อเครื่องนี้</button><button id="selfr" class="ghost">ตรวจอีกครั้ง</button></div>`
+    : `<ol class="steps"><li>เสียบสาย USB จากมือถือเครื่องนี้เข้ากับ PC</li><li>บน PC กด <b>เชื่อมต่อ USB</b> แล้วกด <b>เปิดโหมด Wi-Fi</b> ในหน้า Wi-Fi</li>
+      <li>ถอดสายได้เลย — PC จะเชื่อมต่อเครื่องนี้ผ่าน Wi-Fi ให้เองทันที</li></ol>
+      <div class="row"><button id="selfr" class="ghost">ตรวจอีกครั้ง</button></div>`}</div>` : ""}
   <div class="card">${h
     ? `<b>พบ DroidWeb helper บน PC “${esc(h.hostname)}”</b> <span class="tag ok">พร้อม</span>
        <p class="small muted">เครือข่ายของ PC: ${h.interfaces.map((i) => `${esc(i.name)} <code>${esc(i.address)}</code>`).join(" · ") || "ไม่พบการ์ดเครือข่ายภายใน"}</p>`
@@ -230,9 +260,10 @@ npm start</pre>
     <label><input type="checkbox" id="auto" ${autoWifi() ? "checked" : ""}> เชื่อมต่ออัตโนมัติเมื่อพบเครื่องที่เคยต่อ</label></div></div>
   <div class="card"><h3>เครื่องในเครือข่ายเดียวกัน</h3>
     ${rows.length ? `<table class="tbl"><tbody>${rows.map((d) => { const k = known.find(d.host, d.port); return `<tr>
-      <td><b>${esc(k?.name || (d.kind === "emulator" ? "Emulator" : "อุปกรณ์ Android"))}</b> <code>${esc(d.host)}:${d.port}</code>
-      ${d.kind === "offline" ? '<span class="tag">ไม่พบตอนนี้</span>' : d.kind === "emulator" ? '<span class="tag">emulator บน PC</span>' : '<span class="tag ok">ออนไลน์</span>'}${k ? ' <span class="tag">เคยเชื่อมต่อ</span>' : ""}</td>
-      <td class="right nowrap"><button class="sm" data-h="${esc(d.host)}" data-p="${d.port}" ${h ? "" : "disabled"}>เชื่อมต่อ</button>${k ? `<button class="ghost sm" data-fh="${esc(d.host)}" data-fp="${d.port}">ลืม</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`
+      <td><b>${esc(k?.name || (d.kind === "emulator" ? "Emulator" : d.kind === "peer" ? d.os || "อุปกรณ์" : "อุปกรณ์ Android"))}</b> <code>${esc(d.host)}${d.kind === "peer" ? "" : ":" + d.port}</code>
+      ${d.kind === "peer" ? '<span class="tag warn">สแกน QR แล้ว · ADB ยังปิด</span>' : d.qr ? '<span class="tag ok">สแกน QR แล้ว</span>' : ""}
+      ${d.kind === "peer" ? "" : d.kind === "offline" ? '<span class="tag">ไม่พบตอนนี้</span>' : d.kind === "emulator" ? '<span class="tag">emulator บน PC</span>' : '<span class="tag ok">ออนไลน์</span>'}${k ? ' <span class="tag">เคยเชื่อมต่อ</span>' : ""}</td>
+      <td class="right nowrap"><button class="sm" data-h="${esc(d.host)}" data-p="${d.port}" ${h && d.kind !== "peer" ? "" : "disabled"}>เชื่อมต่อ</button>${k ? `<button class="ghost sm" data-fh="${esc(d.host)}" data-fp="${d.port}">ลืม</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`
       : h ? `<p><b>${S.lanHosts ? `เห็น ${S.lanHosts} อุปกรณ์ในเครือข่ายนี้ แต่ไม่มีเครื่องใดเปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)` : "ยังไม่พบเครื่องที่เปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)"}</b></p>
         <ul class="small muted"><li>มือถือ Android ไม่เปิดพอร์ตนี้เอง แค่ต่อ Wi-Fi วงเดียวกันจึงยังสแกนไม่เจอ</li>
         <li>ต้องเสียบสาย USB กับ PC หนึ่งครั้ง แล้วกด “เปิดโหมด Wi-Fi” ในการ์ดด้านล่าง และต้องทำใหม่ทุกครั้งที่รีบูตมือถือ</li>
@@ -242,6 +273,7 @@ npm start</pre>
   ${h && !LAN_PAGE && !MOBILE ? `<div class="card"><h3>เปิด DroidWeb จากมือถือ (สแกน QR)</h3>${h.lanUrls?.length ? `
     <div class="row" style="align-items:flex-start"><div class="qr" data-noi18n>${qrSvg(h.lanUrls[0])}</div>
     <div style="flex:1;min-width:200px"><p>สแกนด้วยกล้องมือถือที่อยู่ Wi-Fi วงเดียวกับ PC เพื่อเปิดหน้านี้บนมือถือโดยไม่ต้องพิมพ์ลิงก์</p>
+    <p>สแกนแล้ว PC จะรู้จักมือถือเครื่องนั้นทันทีโดยไม่ต้องสแกนทั้งเครือข่าย และถ้าเครื่องนั้นเปิด ADB ผ่าน Wi-Fi ไว้ PC จะเชื่อมต่อให้เอง</p>
     <p class="small"><code>${esc(h.lanUrls[0])}</code></p>
     <p class="small muted">ลิงก์มีรหัสเข้าใช้อยู่ในตัว อย่าส่งต่อให้คนอื่น · ถ้ามือถือเปิดไม่ขึ้น ให้อนุญาต Node.js ใน Windows Firewall สำหรับเครือข่ายส่วนตัว</p></div></div>`
     : `<p>helper ตอนนี้รับเฉพาะ PC เครื่องนี้ ถ้าต้องการให้มือถือสแกน QR แล้วเปิดใช้ได้ ให้ปิด helper แล้วรันใหม่ในโหมด LAN:</p><pre class="code">npm run lan</pre>`}</div>` : ""}
@@ -252,6 +284,8 @@ npm start</pre>
     <button id="tcpoff" class="ghost" ${S.dev ? "" : "disabled"}>ปิดโหมด Wi-Fi ของเครื่องนี้</button></div>
     <p class="muted small">โหมดนี้จะปิดเองเมื่อรีบูตมือถือ ต้องเสียบสายเปิดใหม่ · อุปกรณ์อื่นในวง Wi-Fi เดียวกันจะขอเชื่อมต่อได้ (มือถือจะถามอนุญาตกับคอมพิวเตอร์ที่ไม่เคยต่อ) จึงควรเปิดเฉพาะในเครือข่ายที่ไว้ใจ และปิดเมื่อเลิกใช้ · “Wireless debugging” แบบจับคู่ด้วยรหัสของ Android 11+ ยังไม่รองรับ</p></div>`;
   $("#scan").onclick = () => detectLan();
+  if ($("#selfr")) $("#selfr").onclick = () => detectLan({ quiet: true });
+  if ($("#selfc")) $("#selfc").onclick = (e) => guard(() => connectWifi(me.ip, 5555), e.target);
   $("#auto").onchange = (e) => localStorage.setItem("droidweb.autowifi", e.target.checked ? "1" : "0");
   el.querySelectorAll("[data-h]").forEach((b) => (b.onclick = () => guard(() => connectWifi(b.dataset.h, +b.dataset.p), b)));
   el.querySelectorAll("[data-fh]").forEach((b) => (b.onclick = () => { known.remove(b.dataset.fh, +b.dataset.fp); go("wifi"); }));
@@ -1040,6 +1074,6 @@ else if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอ
 initI18n(() => { renderHeader(); go(S.view); });
 window.__dw = { S, go, missing }; // ไว้ตรวจ/ดีบักจาก console
 renderHeader();
-go(location.hash.slice(1) || "overview");
+go(location.hash.slice(1) || (LAN_PAGE ? "wifi" : "overview"));
 detectLan({ auto: true });
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });

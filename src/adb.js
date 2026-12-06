@@ -142,6 +142,10 @@ export async function helperStatus() {
     return s.app === "droidweb-helper" ? s : null;
   } catch (e) { return e.needCode ? { needCode: true } : null; }
 }
+/** (หน้าในวง LAN) แจ้ง helper ว่าเครื่องนี้เปิดหน้าเว็บอยู่ คืน { ip, adb } ของเครื่องนี้เอง */
+export const helperHello = () => helperGet("/api/hello", 4000);
+/** (หน้าบน PC) รายชื่อเครื่องที่สแกน QR/เปิดลิงก์ LAN เข้ามา */
+export const helperPeers = () => helperGet("/api/peers", 6000);
 /** สแกนหาเครื่องที่เปิด ADB ผ่าน Wi-Fi ในวง LAN เดียวกับ PC + emulator */
 export async function scanLan(port = 5555) {
   return helperGet("/api/scan?port=" + port, 20000);
