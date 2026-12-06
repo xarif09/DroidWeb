@@ -49,6 +49,8 @@ input, select, textarea { font: inherit; padding: 6px 9px; border: 1px solid var
 textarea { width: 100%; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
 input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-2); border-color: var(--accent); }
 .qq { display: block; width: 100%; margin-bottom: 6px; }
+.qr { width: 190px; flex: none; background: #fff; border-radius: 8px; line-height: 0; }
+.qr svg { width: 100%; height: auto; display: block; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 label { display: inline-flex; gap: 5px; align-items: center; }
 

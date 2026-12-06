@@ -6,6 +6,7 @@ import { parseArsc, mergeArsc, stringsXml, elfInfo } from "./res.js";
 import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diffDb, openDb, dbTables } from "./data.js";
 import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
 import { zipSync } from "fflate";
+import qrcode from "qrcode-generator";
 import { initI18n, setLang, getLang, tr, missing } from "./i18n.js";
 const LOC = () => (getLang() === "en" ? "en-GB" : "th-TH");
 
@@ -148,6 +149,12 @@ async function onConnected(adb, via) {
   go(S.view);
 }
 
+/** QR code เป็น SVG (จุดดำบนพื้นขาวเสมอ เพื่อให้กล้องอ่านได้ทั้งธีมสว่างและมืด) */
+function qrSvg(text) {
+  const qr = qrcode(0, "M"); qr.addData(text); qr.make();
+  return qr.createSvgTag({ cellSize: 4, margin: 12, scalable: true });
+}
+
 // ================= VIEWS =================
 const VIEWS = {};
 
@@ -167,7 +174,7 @@ async function detectLan({ auto = false, quiet = false } = {}) {
     S.helper = await helperStatus();
     if (!S.helper || S.helper.needCode) { S.lan = []; return; }
     const r = await scanLan(5555);
-    S.lan = r.devices;
+    S.lan = r.devices; S.lanHosts = r.hosts;
     renderHeader();
     if (!S.lan.length || S.dev) return;
     const hit = S.lan.find((d) => known.find(d.host, d.port));
@@ -216,8 +223,18 @@ npm start</pre>
       <td><b>${esc(k?.name || (d.kind === "emulator" ? "Emulator" : "อุปกรณ์ Android"))}</b> <code>${esc(d.host)}:${d.port}</code>
       ${d.kind === "offline" ? '<span class="tag">ไม่พบตอนนี้</span>' : d.kind === "emulator" ? '<span class="tag">emulator บน PC</span>' : '<span class="tag ok">ออนไลน์</span>'}${k ? ' <span class="tag">เคยเชื่อมต่อ</span>' : ""}</td>
       <td class="right nowrap"><button class="sm" data-h="${esc(d.host)}" data-p="${d.port}" ${h ? "" : "disabled"}>เชื่อมต่อ</button>${k ? `<button class="ghost sm" data-fh="${esc(d.host)}" data-fp="${d.port}">ลืม</button>` : ""}</td></tr>`; }).join("")}</tbody></table>`
-      : `<p class="muted">${h ? "ยังไม่พบเครื่องที่เปิด ADB ผ่าน Wi-Fi (พอร์ต 5555) — เปิดโหมด Wi-Fi ให้มือถือก่อนตามการ์ดด้านล่าง" : "ต้องมี helper ก่อนจึงจะสแกนได้"}</p>`}
+      : h ? `<p><b>${S.lanHosts ? `เห็น ${S.lanHosts} อุปกรณ์ในเครือข่ายนี้ แต่ไม่มีเครื่องใดเปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)` : "ยังไม่พบเครื่องที่เปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)"}</b></p>
+        <ul class="small muted"><li>มือถือ Android ไม่เปิดพอร์ตนี้เอง แค่ต่อ Wi-Fi วงเดียวกันจึงยังสแกนไม่เจอ</li>
+        <li>ต้องเสียบสาย USB กับ PC หนึ่งครั้ง แล้วกด “เปิดโหมด Wi-Fi” ในการ์ดด้านล่าง และต้องทำใหม่ทุกครั้งที่รีบูตมือถือ</li>
+        <li>เมนู “การแก้ไขข้อบกพร่องแบบไร้สาย” (Wireless debugging) ของ Android 11+ ยังไม่รองรับ</li></ul>`
+      : '<p class="muted">ต้องมี helper ก่อนจึงจะสแกนได้</p>'}
     <div class="row"><input id="mh" placeholder="IP ของมือถือ เช่น 192.168.1.23" style="flex:1"><input id="mp" value="5555" size="5"><button id="mc" class="ghost" ${h ? "" : "disabled"}>เชื่อมต่อด้วย IP</button></div></div>
+  ${h && !LAN_PAGE && !MOBILE ? `<div class="card"><h3>เปิด DroidWeb จากมือถือ (สแกน QR)</h3>${h.lanUrls?.length ? `
+    <div class="row" style="align-items:flex-start"><div class="qr" data-noi18n>${qrSvg(h.lanUrls[0])}</div>
+    <div style="flex:1;min-width:200px"><p>สแกนด้วยกล้องมือถือที่อยู่ Wi-Fi วงเดียวกับ PC เพื่อเปิดหน้านี้บนมือถือโดยไม่ต้องพิมพ์ลิงก์</p>
+    <p class="small"><code>${esc(h.lanUrls[0])}</code></p>
+    <p class="small muted">ลิงก์มีรหัสเข้าใช้อยู่ในตัว อย่าส่งต่อให้คนอื่น · ถ้ามือถือเปิดไม่ขึ้น ให้อนุญาต Node.js ใน Windows Firewall สำหรับเครือข่ายส่วนตัว</p></div></div>`
+    : `<p>helper ตอนนี้รับเฉพาะ PC เครื่องนี้ ถ้าต้องการให้มือถือสแกน QR แล้วเปิดใช้ได้ ให้ปิด helper แล้วรันใหม่ในโหมด LAN:</p><pre class="code">npm run lan</pre>`}</div>` : ""}
   <div class="card"><h3>เปิดโหมด Wi-Fi ให้มือถือ (ทำครั้งแรกผ่านสาย USB)</h3>
     <ol class="steps"><li>เชื่อมต่อมือถือด้วย <b>USB</b> ก่อน และให้มือถือต่อ Wi-Fi วงเดียวกับ PC</li>
     <li>กดปุ่มด้านล่าง → มือถือจะเปิดรับ ADB ที่พอร์ต 5555</li><li>ถอดสาย แล้วกด “เชื่อมต่อ” ในรายการด้านบน</li></ol>

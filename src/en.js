@@ -205,6 +205,14 @@ export const DICT = {
   "assets/www หรือ assets/public — HTML + JS อ่านได้ตรง": "assets/www or assets/public — HTML + JS readable as is",
   "assemblies/*.dll — ILSpy หรือ dnSpyEx": "assemblies/*.dll — ILSpy or dnSpyEx",
   "ไม่มี .so": "no .so files",
+  "ยังไม่พบเครื่องที่เปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)": "No device accepting ADB over Wi-Fi (port 5555) found yet",
+  "มือถือ Android ไม่เปิดพอร์ตนี้เอง แค่ต่อ Wi-Fi วงเดียวกันจึงยังสแกนไม่เจอ": "Android phones do not open this port by themselves, so being on the same Wi-Fi is not enough to be found",
+  "ต้องเสียบสาย USB กับ PC หนึ่งครั้ง แล้วกด “เปิดโหมด Wi-Fi” ในการ์ดด้านล่าง และต้องทำใหม่ทุกครั้งที่รีบูตมือถือ": "Plug the phone into the PC by USB once and press “Enable Wi-Fi mode” in the card below; repeat after every phone reboot",
+  "เมนู “การแก้ไขข้อบกพร่องแบบไร้สาย” (Wireless debugging) ของ Android 11+ ยังไม่รองรับ": "Android 11+ “Wireless debugging” (pairing) is not supported yet",
+  "เปิด DroidWeb จากมือถือ (สแกน QR)": "Open DroidWeb on a phone (scan QR)",
+  "สแกนด้วยกล้องมือถือที่อยู่ Wi-Fi วงเดียวกับ PC เพื่อเปิดหน้านี้บนมือถือโดยไม่ต้องพิมพ์ลิงก์": "Scan with the camera of a phone on the same Wi-Fi as the PC to open this page there without typing the link",
+  "ลิงก์มีรหัสเข้าใช้อยู่ในตัว อย่าส่งต่อให้คนอื่น · ถ้ามือถือเปิดไม่ขึ้น ให้อนุญาต Node.js ใน Windows Firewall สำหรับเครือข่ายส่วนตัว": "The link contains the access code — do not share it · If the phone cannot open it, allow Node.js in Windows Firewall for private networks",
+  "helper ตอนนี้รับเฉพาะ PC เครื่องนี้ ถ้าต้องการให้มือถือสแกน QR แล้วเปิดใช้ได้ ให้ปิด helper แล้วรันใหม่ในโหมด LAN:": "The helper currently accepts this PC only. To let a phone scan a QR and use it, stop the helper and start it again in LAN mode:",
   "ค้นชื่อหรือข้อความ": "Search name or text",
   "ค่าเริ่มต้น": "default",
   "ดาวน์โหลด strings.xml": "Download strings.xml",
@@ -360,6 +368,7 @@ export const DICT = {
 
 // ข้อความที่มีค่าแทรก: [regex บนข้อความไทย (หลัง normalize ช่องว่าง), ข้อความอังกฤษ ($1, $2 …)]
 export const PATTERNS = [
+  [/^เห็น (\d+) อุปกรณ์ในเครือข่ายนี้ แต่ไม่มีเครื่องใดเปิดรับ ADB ผ่าน Wi-Fi \(พอร์ต 5555\)$/, "$1 devices are on this network, but none accepts ADB over Wi-Fi (port 5555)"],
   [/^พบ DroidWeb helper บน PC “(.*)”$/, "DroidWeb helper found on PC “$1”"],
   [/^เครือข่ายของ PC:(.*)$/, "PC networks:$1"],
   [/^พบ (\d+) เครื่องในเครือข่ายเดียวกัน — กดปุ่ม Wi-Fi เพื่อเชื่อมต่อ$/, "Found $1 device(s) on the same network — click Wi-Fi to connect"],

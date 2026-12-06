@@ -10,9 +10,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
 import { WebSocketServer } from "ws";
+import qrcode from "qrcode-generator";
 
-const VERSION = 3;
+const VERSION = 4;
 // โหมด LAN (npm run lan): เปิดให้อุปกรณ์อื่นในวงเดียวกัน เช่น มือถือ เปิดหน้าเว็บจาก PC เครื่องนี้ได้ โดยต้องใส่รหัส
 const LAN = process.env.DROIDWEB_LAN === "1" || process.argv.includes("--lan");
 const CODE = LAN ? String(crypto.randomInt(100000, 1000000)) : null;
@@ -53,6 +55,42 @@ function lanInterfaces() {
     }
   }
   return out;
+}
+
+/** ลิงก์สำหรับเปิดจากมือถือ/เครื่องอื่นในวงเดียวกัน (มีรหัสเข้าใช้ในตัว) */
+const lanUrls = () => (LAN ? lanInterfaces().map((i) => `http://${i.address}:${PORT}/?k=${CODE}`) : []);
+
+/** นับอุปกรณ์ที่เห็นในวงเดียวกันจากตาราง ARP ของระบบ (ใช้บอกผู้ใช้ว่า "เห็นเครื่อง แต่ไม่ได้เปิด ADB") */
+function arpHosts() {
+  return new Promise((resolve) => {
+    execFile("arp", ["-a"], { timeout: 4000, windowsHide: true }, (err, out) => {
+      if (err || !out) return resolve(null);
+      const bases = lanInterfaces().map((i) => i.address.split(".").slice(0, 3).join(".") + ".");
+      const own = new Set(lanInterfaces().map((i) => i.address));
+      const seen = new Set();
+      for (const line of String(out).split("\n")) {
+        const ip = (line.match(/(\d+\.\d+\.\d+\.\d+)/) || [])[1];
+        const mac = (line.match(/([0-9a-f]{1,2}[-:]){5}[0-9a-f]{1,2}/i) || [])[0];
+        if (!ip || !mac || /^(ff[-:]){5}ff$/i.test(mac) || ip.endsWith(".255") || own.has(ip)) continue;
+        if (bases.some((b) => ip.startsWith(b))) seen.add(ip);
+      }
+      resolve(seen.size);
+    });
+  });
+}
+
+/** QR code แบบตัวอักษรสำหรับแสดงในหน้าต่าง terminal (พื้นสว่าง จุดมืด) */
+function qrText(text) {
+  const qr = qrcode(0, "M"); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), m = 2;
+  const dark = (r, c) => r >= 0 && c >= 0 && r < n && c < n && qr.isDark(r, c);
+  const lines = [];
+  for (let r = -m; r < n + m; r += 2) {
+    let s = "  ";
+    for (let c = -m; c < n + m; c++) { const t = dark(r, c), b = dark(r + 1, c); s += t ? (b ? " " : "▄") : b ? "▀" : "█"; }
+    lines.push(s);
+  }
+  return lines.join("\n");
 }
 
 function probe(host, port, timeout = 350) {
@@ -109,7 +147,8 @@ export async function handleApi(req, res) {
     if (!authed(req, url)) {
       res.writeHead(401, h).end(JSON.stringify({ app: "droidweb-helper", error: "code required", needCode: true }));
     } else if (url.pathname === "/api/status") {
-      res.writeHead(200, h).end(JSON.stringify({ app: "droidweb-helper", version: VERSION, hostname: os.hostname(), interfaces: lanInterfaces(), lan: LAN }));
+      // ลิงก์พร้อมรหัสส่งให้เฉพาะหน้าที่เปิดบน PC เครื่องนี้เอง (ใช้สร้าง QR ให้มือถือสแกน)
+      res.writeHead(200, h).end(JSON.stringify({ app: "droidweb-helper", version: VERSION, hostname: os.hostname(), interfaces: lanInterfaces(), lan: LAN, lanUrls: isLoopback(req.socket.remoteAddress) ? lanUrls() : [] }));
     } else if (url.pathname === "/api/genkey") {
       // หน้า http ในวง LAN ไม่มี WebCrypto จึงขอ RSA key สำหรับ ADB จาก helper (เก็บไว้ในเบราว์เซอร์นั้น ไม่เก็บที่ helper)
       const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 65537 });
@@ -119,7 +158,7 @@ export async function handleApi(req, res) {
       if (!portOk(port)) throw new Error("bad port");
       const t = Date.now();
       const devices = await scan(port);
-      res.writeHead(200, h).end(JSON.stringify({ devices, ms: Date.now() - t, interfaces: lanInterfaces() }));
+      res.writeHead(200, h).end(JSON.stringify({ devices, hosts: await arpHosts(), ms: Date.now() - t, interfaces: lanInterfaces() }));
     } else res.writeHead(404, h).end('{"error":"not found"}');
   } catch (e) {
     res.writeHead(400, h).end(JSON.stringify({ error: String(e.message || e) }));
@@ -171,6 +210,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     if (LAN) {
       console.log("\nโหมด LAN เปิดอยู่ — เปิดจากมือถือ/เครื่องอื่นในวงเดียวกันได้ที่:");
       for (const i of lanInterfaces()) console.log(`  http://${i.address}:${PORT}/?k=${CODE}   (${i.name})`);
+      if (lanUrls()[0]) console.log("\nหรือสแกน QR นี้ด้วยกล้องมือถือ:\n\n" + qrText(lanUrls()[0]) + "\n");
       console.log(`รหัสเข้าใช้: ${CODE}  (เปลี่ยนทุกครั้งที่เริ่มใหม่; ถ้า Windows Firewall ถาม ให้อนุญาตเฉพาะเครือข่ายส่วนตัว)\n`);
     }
     console.log(`เว็บออนไลน์ใช้ helper นี้ได้ด้วย: ${EXTRA.join(", ")}`);
