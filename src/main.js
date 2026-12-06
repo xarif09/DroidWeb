@@ -195,7 +195,7 @@ async function detectLan({ auto = false, quiet = false } = {}) {
   try {
     S.helper = await helperStatus();
     if (!S.helper || S.helper.needCode) { S.lan = []; return; }
-    if (!S.dev && document.querySelector("#view .empty, main .empty")) go(S.view);
+    if (S.view === "wifi" || (!S.dev && document.querySelector("#view .empty"))) go(S.view);
     // เปิดจากมือถือผ่าน QR/ลิงก์ LAN: แจ้งตัวกับ PC เพื่อให้ PC รู้ IP ของเครื่องนี้ทันที
     if (LAN_PAGE) S.self = await helperHello().catch(() => null);
     const r = await scanLan(5555);
