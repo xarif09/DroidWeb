@@ -17,6 +17,9 @@ const S = {
 };
 if (S.pkg) S.project = getProject(S.pkg);
 
+// emulator ต้องใช้ bridge ใน server.js จึงมีเฉพาะตอนรันบน PC (localhost)
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+
 // ---------------- helpers ----------------
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -44,7 +47,8 @@ async function guard(fn, btn) {
 }
 function needDev(el) {
   if (S.dev) return false;
-  el.innerHTML = `<div class="empty"><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> (มือถือเปิด USB debugging) หรือ <b>Emulator</b> ที่มุมขวาบน</p></div>`;
+  el.innerHTML = `<div class="empty"><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>กด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging)${LOCAL ? " หรือ <b>Emulator</b>" : ""}</p>
+    <p class="small">ใช้ได้กับ Chrome/Edge บน PC และ Chrome บนมือถือ Android (ต่อมือถืออีกเครื่องผ่านสาย OTG)</p></div>`;
   return true;
 }
 function needPkg(el) {
@@ -101,7 +105,7 @@ function renderHeader() {
   st.innerHTML = S.dev
     ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)}</span><button id="btn-disc" class="ghost">ตัดการเชื่อมต่อ</button>`
     : `<span class="dot"></span><button id="btn-usb">เชื่อมต่อ USB</button>
-       <span class="emu"><input id="emu-port" value="5555" size="5" title="พอร์ต adb ของ emulator (5555, 5557, …)"><button id="btn-emu" class="ghost">Emulator</button></span>`;
+       ${LOCAL ? `<span class="emu"><input id="emu-port" value="5555" size="5" title="พอร์ต adb ของ emulator (5555, 5557, …)"><button id="btn-emu" class="ghost">Emulator</button></span>` : ""}`;
   $("#target").innerHTML = S.pkg ? `เป้าหมาย: <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
   $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb); }, e.target));
   $("#btn-emu")?.addEventListener("click", (e) => guard(async () => onConnected(await connectEmulator(+$("#emu-port").value || 5555)), e.target));
@@ -830,6 +834,9 @@ VIEWS["re-spec"] = (el) => {
 };
 
 // ---------------- boot ----------------
+if ("serviceWorker" in navigator && !import.meta.env.DEV) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
 $("#menu").onclick = () => $("#sidebar").classList.toggle("open");
 if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอร์นี้ไม่รองรับ WebUSB — ใช้ <b>Chrome</b> หรือ <b>Edge</b> บน PC (ยังใช้หน้าวิเคราะห์ APK จากไฟล์ได้)`;
 renderHeader();

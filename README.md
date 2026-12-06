@@ -3,7 +3,16 @@
 จัดการมือถือ Android และทำ RE ตามคู่มือ "Android App Reverse Engineering" ผ่านหน้าเว็บ
 Chrome/Edge คุยกับมือถือผ่าน **WebUSB** ด้วยโปรโตคอล ADB โดยตรง จึงไม่ต้องติดตั้ง adb, Java หรือแอปบนมือถือ
 
-## เริ่มใช้งาน
+## ใช้งานออนไลน์ (ไม่ต้องติดตั้ง)
+
+เปิด **https://xarif09.github.io/DroidWeb/** ด้วย Chrome หรือ Edge ได้จากทุกที่
+
+- **บน PC**: เปิด Developer options → USB debugging บนมือถือ → เสียบสาย → กด "เชื่อมต่อ USB" → เลือกเครื่อง → กดอนุญาต (Allow USB debugging) บนมือถือ
+- **บนมือถือ Android**: เปิดใน Chrome แล้วต่อมือถืออีกเครื่องผ่านสาย OTG (USB-C ↔ USB-C) เพื่อจัดการเครื่องนั้น
+- **ติดตั้งเป็นแอป**: เมนูของ Chrome → "ติดตั้ง DroidWeb" หลังเปิดครั้งแรกแล้วจะเปิดได้แม้ไม่มีเน็ต
+- ข้อมูลโปรเจกต์ RE เก็บในเบราว์เซอร์ของเครื่องที่ใช้ (localStorage) ไม่ถูกส่งไปที่ไหน ย้ายเครื่องให้ใช้ Export Markdown
+
+## รันบน PC เอง (รองรับ Emulator)
 
 ```powershell
 cd D:\Coding\DroidWeb
@@ -11,10 +20,8 @@ npm install
 npm start
 ```
 
-เปิด **http://localhost:8765** ด้วย Chrome หรือ Edge
-
-- **มือถือจริง**: เปิด Developer options → USB debugging → เสียบสาย → กด "เชื่อมต่อ USB" → เลือกเครื่อง → กดอนุญาต (Allow USB debugging) บนมือถือ
-- **Emulator**: ใส่พอร์ต adb (ปกติ 5555) → กด "Emulator" (เชื่อมผ่าน bridge ใน `server.js`)
+เปิด **http://localhost:8765** แล้วใส่พอร์ต adb ของ emulator (ปกติ 5555) → กด "Emulator" (เชื่อมผ่าน bridge ใน `server.js`) ปุ่ม Emulator มีเฉพาะตอนรันบน localhost
+ทุกครั้งที่ push ขึ้น `main` เว็บออนไลน์จะ build และ deploy ใหม่อัตโนมัติ (`.github/workflows/pages.yml`)
 - ถ้ามี adb server, Android Studio หรือ scrcpy ทำงานอยู่ ต้องปิดก่อน (`adb kill-server`) เพราะเชื่อมต่อได้ทีละโปรแกรม
 
 ## หน้าในแอป
