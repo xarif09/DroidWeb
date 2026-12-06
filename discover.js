@@ -55,7 +55,7 @@ const SERVICES = ["_services._dns-sd._udp.local", "_adb-tls-connect._tcp.local",
 function mdnsScan(ifaceIp, ips, ms = 2500) {
   return new Promise((resolve) => {
     const found = new Map();
-    const get = (ip) => { if (!found.has(ip)) found.set(ip, { names: new Set(), services: new Set(), wirelessDebug: 0 }); return found.get(ip); };
+    const get = (ip) => { if (!found.has(ip)) found.set(ip, { names: new Set(), services: new Set(), wirelessDebug: 0, pairPort: 0 }); return found.get(ip); };
     let m;
     const finish = () => { try { m?.destroy(); } catch {} resolve(found); };
     try { m = mdnsFactory({ interface: ifaceIp, reuseAddr: true }); } catch { return resolve(found); }
@@ -70,6 +70,7 @@ function mdnsScan(ifaceIp, ips, ms = 2500) {
         else if (a.type === "SRV") {
           if (a.data?.target) e.names.add(a.data.target);
           if (/_adb-tls-connect\._tcp/.test(a.name) && a.data?.port) e.wirelessDebug = a.data.port;
+          if (/_adb-tls-pairing\._tcp/.test(a.name) && a.data?.port) e.pairPort = a.data.port;
         }
       }
     });
@@ -80,6 +81,18 @@ function mdnsScan(ifaceIp, ips, ms = 2500) {
     setTimeout(() => ask(SERVICES), ms / 2); // ถามซ้ำหนึ่งรอบ เผื่ออุปกรณ์ที่ตอบช้า
     setTimeout(finish, ms);
   });
+}
+
+/** มือถือที่เปิด Wireless debugging อยู่ (และพอร์ตจับคู่ ถ้ากำลังเปิดหน้าจับคู่ค้างไว้) */
+export async function findWirelessDebug(interfaces, ms = 2000) {
+  const out = new Map();
+  for (const m of await Promise.all(interfaces.map((i) => mdnsScan(i.address, [], ms)))) {
+    for (const [ip, e] of m) if (e.wirelessDebug || e.pairPort || [...e.services].some((s) => /_adb-tls-/.test(s))) {
+      const cur = out.get(ip) || { ip, connectPort: 0, pairPort: 0 };
+      out.set(ip, { ip, connectPort: e.wirelessDebug > 1 ? e.wirelessDebug : cur.connectPort, pairPort: e.pairPort || cur.pairPort });
+    }
+  }
+  return [...out.values()];
 }
 
 const PHONE_NAME = /android|galaxy|pixel|redmi|xiaomi|poco|oppo|vivo|realme|oneplus|huawei|honor|nokia|moto|infinix|tecno|phone/i;

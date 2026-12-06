@@ -13,9 +13,10 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { WebSocketServer } from "ws";
 import qrcode from "qrcode-generator";
-import { discoverDevices } from "./discover.js";
+import { discoverDevices, findWirelessDebug } from "./discover.js";
+import { findAdb, installAdb, wirelessEnable, PLATFORM_TOOLS_URL } from "./wireless.js";
 
-const VERSION = 6;
+const VERSION = 7;
 // โหมด LAN (npm run lan): เปิดให้อุปกรณ์อื่นในวงเดียวกัน เช่น มือถือ เปิดหน้าเว็บจาก PC เครื่องนี้ได้ โดยต้องใส่รหัส
 const LAN = process.env.DROIDWEB_LAN === "1" || process.argv.includes("--lan");
 const CODE = LAN ? String(crypto.randomInt(100000, 1000000)) : null;
@@ -174,6 +175,27 @@ export async function handleApi(req, res) {
         list.push({ ip, adb: p.adb, t: p.t, android: /Android/i.test(p.ua), os: (p.ua.match(/Android [\d.]+/) || p.ua.match(/iPhone|iPad|Windows|Mac OS X|Linux/) || [""])[0] });
       }
       res.writeHead(200, h).end(JSON.stringify({ peers: list }));
+    } else if (url.pathname === "/api/wd/status") {
+      // จับคู่แบบไร้สาย: มี adb บน PC หรือยัง + มือถือเครื่องไหนเปิด Wireless debugging / หน้าจับคู่อยู่
+      res.writeHead(200, h).end(JSON.stringify({ adb: !!(await findAdb()), canInstall: !!PLATFORM_TOOLS_URL, devices: await findWirelessDebug(lanInterfaces(), 1800) }));
+    } else if (url.pathname === "/api/wd/install") {
+      // ดาวน์โหลด platform-tools ทางการจาก Google — สั่งได้เฉพาะจากหน้าที่เปิดบน PC เครื่องนี้
+      if (!isLoopback(req.socket.remoteAddress)) { res.writeHead(403, h).end('{"error":"local only"}'); return true; }
+      await installAdb();
+      res.writeHead(200, h).end('{"ok":true}');
+    } else if (url.pathname === "/api/wd/pair") {
+      const host = url.searchParams.get("host") || "";
+      const num = (k) => { const v = url.searchParams.get(k); return v ? +v : 0; };
+      const code = url.searchParams.get("code") || "";
+      const pairPort = num("pport"), connectPort = num("cport");
+      const okPort = (p) => p === 0 || (Number.isInteger(p) && p >= 1024 && p <= 65535);
+      if (!isPrivateV4(host) || host.startsWith("127.") || !okPort(pairPort) || !okPort(connectPort) || (code && !/^\d{6}$/.test(code))) throw new Error("ข้อมูลไม่ถูกต้อง");
+      try {
+        const result = await wirelessEnable({ host, pairPort, code, connectPort }, lanInterfaces());
+        res.writeHead(200, h).end(JSON.stringify(result));
+      } catch (e) {
+        res.writeHead(400, h).end(JSON.stringify({ error: String(e.message || e), log: e.log || [] }));
+      }
     } else if (url.pathname === "/api/genkey") {
       // หน้า http ในวง LAN ไม่มี WebCrypto จึงขอ RSA key สำหรับ ADB จาก helper (เก็บไว้ในเบราว์เซอร์นั้น ไม่เก็บที่ helper)
       const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 65537 });
@@ -189,7 +211,7 @@ export async function handleApi(req, res) {
       res.writeHead(200, h).end(JSON.stringify({ devices, net: found, hosts: found.length, ms: Date.now() - t, interfaces: lanInterfaces() }));
     } else res.writeHead(404, h).end('{"error":"not found"}');
   } catch (e) {
-    res.writeHead(400, h).end(JSON.stringify({ error: String(e.message || e) }));
+    if (res.headersSent) res.end(); else res.writeHead(400, h).end(JSON.stringify({ error: String(e.message || e) }));
   }
   return true;
 }

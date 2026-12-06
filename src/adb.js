@@ -132,7 +132,7 @@ const withCode = (path) => (code ? path + (path.includes("?") ? "&" : "?") + "k=
 async function helperGet(path, timeoutMs) {
   const r = await fetch(HELPER_BASE + withCode(path), { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
   if (r.status === 401) throw Object.assign(new Error("รหัสเข้าใช้ helper ไม่ถูกต้อง"), { needCode: true });
-  if (!r.ok) throw new Error("helper ตอบ " + r.status);
+  if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new Error(j?.error || "helper ตอบ " + r.status), { log: j?.log }); }
   return r.json();
 }
 /** คืนข้อมูล helper, { needCode: true } ถ้าต้องใส่รหัส, หรือ null ถ้าไม่ได้รันอยู่ */
@@ -146,6 +146,11 @@ export async function helperStatus() {
 export const helperHello = () => helperGet("/api/hello", 4000);
 /** (หน้าบน PC) รายชื่อเครื่องที่สแกน QR/เปิดลิงก์ LAN เข้ามา */
 export const helperPeers = () => helperGet("/api/peers", 6000);
+/** จับคู่แบบไร้สาย (Wireless debugging): สถานะ, ติดตั้ง adb, จับคู่แล้วเปิดพอร์ต 5555 */
+export const wdStatus = () => helperGet("/api/wd/status", 8000);
+export const wdInstall = () => helperGet("/api/wd/install", 180000);
+export const wdPair = ({ host, pairPort, code, connectPort }) =>
+  helperGet(`/api/wd/pair?host=${encodeURIComponent(host)}&pport=${pairPort || ""}&code=${encodeURIComponent(code || "")}&cport=${connectPort || ""}`, 90000);
 /** สแกนหาเครื่องที่เปิด ADB ผ่าน Wi-Fi ในวง LAN เดียวกับ PC + emulator */
 export async function scanLan(port = 5555) {
   return helperGet("/api/scan?port=" + port, 20000);

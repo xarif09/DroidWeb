@@ -1,5 +1,5 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q } from "./adb.js";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
 import { unzipApk, parseAxml, summarizeManifest, axmlToText, resolveRef, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
 import { parseArsc, mergeArsc, stringsXml, elfInfo } from "./res.js";
@@ -21,7 +21,7 @@ const S = {
   view: "overview",
   stoppers: [],     // ฟังก์ชันหยุดงานเบื้องหลังเมื่อเปลี่ยนหน้า
   helper: null,     // ข้อมูล helper บน PC (null = ไม่พบ)
-  lan: [], net: [], peers: [], self: null,          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
+  lan: [], net: [], peers: [], self: null, wd: null,          // เครื่องที่สแกนเจอในเครือข่ายเดียวกัน
   scanning: false,
   via: null,        // "usb" | "wifi"
 };
@@ -187,6 +187,7 @@ async function detectLan({ auto = false, quiet = false } = {}) {
     if (LAN_PAGE) S.self = await helperHello().catch(() => null);
     const r = await scanLan(5555);
     S.lan = r.devices; S.lanHosts = r.hosts; S.net = r.net || [];
+    S.wd = await wdStatus().catch(() => null);
     renderHeader();
     if (!S.lan.length || S.dev) return;
     const hit = S.lan.find((d) => known.find(d.host, d.port));
@@ -207,7 +208,7 @@ function netRows() {
     const qr = S.peers.some((p) => p.ip === d.ip);
     return `<tr><td><span class="tag ${cls}">${label}</span>${qr ? ' <span class="tag ok">สแกน QR แล้ว</span>' : ""}</td><td><code>${esc(d.ip)}</code></td>
       <td data-noi18n>${esc(d.name || "-")}</td><td>${d.random ? '<span class="muted">MAC แบบสุ่ม</span>' : `<span data-noi18n>${esc(d.vendor || "-")}</span>`} <span class="muted mono" data-noi18n>${esc(d.mac)}</span></td>
-      <td>${d.adb ? `<button class="sm" data-h="${esc(d.ip)}" data-p="5555">เชื่อมต่อ</button>` : d.wirelessDebug ? '<span class="tag warn">เปิด Wireless debugging อยู่ (ยังไม่รองรับ)</span>' : d.kind === "ios" ? '<span class="muted">ไม่รองรับ iOS</span>' : '<span class="tag">ADB ปิด</span>'}</td></tr>`;
+      <td>${d.adb ? `<button class="sm" data-h="${esc(d.ip)}" data-p="5555">เชื่อมต่อ</button>` : d.wirelessDebug ? '<span class="tag ok">เปิด Wireless debugging อยู่</span>' : d.kind === "ios" ? '<span class="muted">ไม่รองรับ iOS</span>' : '<span class="tag">ADB ปิด</span>'}</td></tr>`;
   }).join("");
 }
 
@@ -279,7 +280,7 @@ npm start</pre>
       : h ? `<p><b>${S.lanHosts ? `เห็น ${S.lanHosts} อุปกรณ์ในเครือข่ายนี้ แต่ไม่มีเครื่องใดเปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)` : "ยังไม่พบเครื่องที่เปิดรับ ADB ผ่าน Wi-Fi (พอร์ต 5555)"}</b></p>
         <ul class="small muted"><li>มือถือ Android ไม่เปิดพอร์ตนี้เอง แค่ต่อ Wi-Fi วงเดียวกันจึงยังสแกนไม่เจอ</li>
         <li>ต้องเสียบสาย USB กับ PC หนึ่งครั้ง แล้วกด “เปิดโหมด Wi-Fi” ในการ์ดด้านล่าง และต้องทำใหม่ทุกครั้งที่รีบูตมือถือ</li>
-        <li>เมนู “การแก้ไขข้อบกพร่องแบบไร้สาย” (Wireless debugging) ของ Android 11+ ยังไม่รองรับ</li></ul>`
+        <li>ไม่มีสาย? Android 11 ขึ้นไปใช้ “จับคู่แบบไร้สาย” ในการ์ดด้านล่างได้</li></ul>`
       : '<p class="muted">ต้องมี helper ก่อนจึงจะสแกนได้</p>'}
     ${S.net.length ? `<details ${S.lan.some((d) => d.kind === "lan") ? "" : "open"}><summary><b>อุปกรณ์ทั้งหมดที่พบในเครือข่าย (${S.net.length})</b> <span class="muted small">— พบได้โดยไม่ต้องตั้งค่าอะไรที่อุปกรณ์</span></summary>
       <div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>ชนิด</th><th>IP</th><th>ชื่อเครื่อง</th><th>ผู้ผลิต / MAC</th><th>สถานะ ADB</th></tr></thead><tbody>${netRows()}</tbody></table></div>
@@ -292,14 +293,61 @@ npm start</pre>
     <p class="small"><code>${esc(h.lanUrls[0])}</code></p>
     <p class="small muted">ลิงก์มีรหัสเข้าใช้อยู่ในตัว อย่าส่งต่อให้คนอื่น · ถ้ามือถือเปิดไม่ขึ้น ให้อนุญาต Node.js ใน Windows Firewall สำหรับเครือข่ายส่วนตัว</p></div></div>`
     : `<p>helper ตอนนี้รับเฉพาะ PC เครื่องนี้ ถ้าต้องการให้มือถือสแกน QR แล้วเปิดใช้ได้ ให้ปิด helper แล้วรันใหม่ในโหมด LAN:</p><pre class="code">npm run lan</pre>`}</div>` : ""}
+  ${h ? `<div class="card"><h3>จับคู่แบบไร้สาย — ไม่ต้องใช้สาย (Android 11 ขึ้นไป)</h3>
+    <ol class="steps"><li>บนมือถือ: ตั้งค่า → ตัวเลือกสำหรับนักพัฒนา → เปิด <b>การแก้ไขข้อบกพร่องแบบไร้สาย</b> (Wireless debugging)</li>
+    <li>แตะ <b>จับคู่อุปกรณ์ด้วยรหัสการจับคู่</b> แล้วเปิดหน้านั้นค้างไว้ จะเห็น IP พอร์ต และรหัส 6 หลัก</li>
+    <li>กรอกค่าด้านล่างแล้วกดจับคู่ (กด “ค้นหาอัตโนมัติ” เพื่อเติม IP และพอร์ตให้)</li></ol>
+    ${S.wd && !S.wd.adb ? `<p><span class="tag warn">PC ยังไม่มีโปรแกรม adb</span> ขั้นตอนจับคู่ต้องใช้โปรแกรม adb ทางการของ Google (platform-tools)</p>
+      ${LAN_PAGE || !S.wd.canInstall ? '<p class="small muted">ติดตั้ง platform-tools บน PC ก่อน แล้วเปิด helper ใหม่</p>'
+        : '<div class="row"><button id="wdi">ดาวน์โหลด platform-tools จาก Google</button><span class="small muted">ประมาณ 8 MB จาก dl.google.com เก็บในโฟลเดอร์ <code>tools/</code> ของ DroidWeb</span></div>'}` : ""}
+    <div class="row"><input id="wh" placeholder="IP ของมือถือ" style="flex:2;min-width:140px" value="${esc(S.wdForm?.host || "")}"><input id="wp" placeholder="พอร์ตจับคู่" inputmode="numeric" style="flex:1;min-width:100px" value="${esc(S.wdForm?.pairPort || "")}">
+      <input id="wc" placeholder="รหัส 6 หลัก" inputmode="numeric" maxlength="6" style="flex:1;min-width:100px"><button id="wfind" class="ghost">ค้นหาอัตโนมัติ</button></div>
+    <div class="row"><input id="wcp" placeholder="พอร์ตเชื่อมต่อ (ไม่บังคับ)" inputmode="numeric" style="width:14em" value="${esc(S.wdForm?.connectPort || "")}">
+      <button id="wgo" ${S.wd?.adb ? "" : "disabled"}>จับคู่และเชื่อมต่อ</button><span id="wst" class="small muted"></span></div>
+    <p class="muted small">เครื่องที่เคยจับคู่แล้ว เว้นพอร์ตจับคู่และรหัสได้ · เมื่อสำเร็จ มือถือจะเปิด ADB ที่พอร์ต 5555 แล้วหน้านี้เชื่อมต่อให้ทันที (กด “อนุญาต” บนมือถือ) · ถ้าเปิดหน้านี้บนมือถือเครื่องเดียวกัน ให้ใช้โหมดแบ่งจอ เพราะหน้าจับคู่จะปิดเมื่อสลับแอป</p>
+    <details id="wlogd" hidden><summary>รายละเอียด</summary><pre class="code" id="wlog"></pre></details></div>` : ""}
   <div class="card"><h3>เปิดโหมด Wi-Fi ให้มือถือ (ทำครั้งแรกผ่านสาย USB)</h3>
     <ol class="steps"><li>เชื่อมต่อมือถือด้วย <b>USB</b> ก่อน และให้มือถือต่อ Wi-Fi วงเดียวกับ PC</li>
     <li>กดปุ่มด้านล่าง → มือถือจะเปิดรับ ADB ที่พอร์ต 5555</li><li>ถอดสาย แล้วกด “เชื่อมต่อ” ในรายการด้านบน</li></ol>
     <div class="row"><button id="tcpip" ${S.dev && S.via === "usb" ? "" : "disabled"}>เปิดโหมด Wi-Fi (adb tcpip 5555)</button>
     <button id="tcpoff" class="ghost" ${S.dev ? "" : "disabled"}>ปิดโหมด Wi-Fi ของเครื่องนี้</button></div>
-    <p class="muted small">โหมดนี้จะปิดเองเมื่อรีบูตมือถือ ต้องเสียบสายเปิดใหม่ · อุปกรณ์อื่นในวง Wi-Fi เดียวกันจะขอเชื่อมต่อได้ (มือถือจะถามอนุญาตกับคอมพิวเตอร์ที่ไม่เคยต่อ) จึงควรเปิดเฉพาะในเครือข่ายที่ไว้ใจ และปิดเมื่อเลิกใช้ · “Wireless debugging” แบบจับคู่ด้วยรหัสของ Android 11+ ยังไม่รองรับ</p></div>`;
+    <p class="muted small">โหมดนี้จะปิดเองเมื่อรีบูตมือถือ ต้องเสียบสายเปิดใหม่ · อุปกรณ์อื่นในวง Wi-Fi เดียวกันจะขอเชื่อมต่อได้ (มือถือจะถามอนุญาตกับคอมพิวเตอร์ที่ไม่เคยต่อ) จึงควรเปิดเฉพาะในเครือข่ายที่ไว้ใจ และปิดเมื่อเลิกใช้</p></div>`;
   $("#scan").onclick = () => detectLan();
   if ($("#selfr")) $("#selfr").onclick = () => detectLan({ quiet: true });
+  if ($("#wgo")) {
+    const form = () => ({ host: $("#wh").value.trim(), pairPort: $("#wp").value.trim(), code: $("#wc").value.trim(), connectPort: $("#wcp").value.trim() });
+    const fill = (d) => { if (!d) return false; $("#wh").value = d.ip; if (d.pairPort) $("#wp").value = d.pairPort; if (d.connectPort) $("#wcp").value = d.connectPort; return true; };
+    if (!$("#wh").value) fill(S.wd?.devices?.find((d) => d.pairPort) || S.wd?.devices?.[0] || (S.self?.ip && { ip: S.self.ip }));
+    $("#wfind").onclick = (e) => guard(async () => {
+      $("#wst").textContent = "กำลังค้นหา…";
+      S.wd = await wdStatus();
+      const d = S.wd.devices.find((x) => x.pairPort) || S.wd.devices[0];
+      $("#wst").textContent = fill(d) ? (d.pairPort ? "พบมือถือที่เปิดหน้าจับคู่อยู่" : "พบมือถือที่เปิด Wireless debugging แต่ยังไม่ได้เปิดหน้าจับคู่") : "ไม่พบ — เปิด Wireless debugging และหน้าจับคู่บนมือถือค้างไว้ หรือกรอกเอง";
+      $("#wgo").disabled = !S.wd.adb;
+    }, e.target);
+    if ($("#wdi")) $("#wdi").onclick = (e) => confirm("ดาวน์โหลด platform-tools (โปรแกรม adb ทางการ) จาก dl.google.com มาไว้ในโฟลเดอร์ tools/ ของ DroidWeb?") && guard(async () => {
+      $("#wst").textContent = "กำลังดาวน์โหลด platform-tools…";
+      S.wdForm = form();
+      await wdInstall();
+      S.wd = await wdStatus();
+      toast("ติดตั้ง adb แล้ว", "ok"); go("wifi");
+    }, e.target);
+    $("#wgo").onclick = (e) => guard(async () => {
+      const f = form();
+      if (!f.host) throw new Error("ใส่ IP ของมือถือก่อน");
+      if (f.code && !/^\d{6}$/.test(f.code)) throw new Error("รหัสจับคู่ต้องเป็นตัวเลข 6 หลัก");
+      S.wdForm = f;
+      $("#wst").textContent = "กำลังจับคู่… (อาจใช้เวลา 10–20 วินาที)";
+      const showLog = (l) => { if (l?.length) { $("#wlog").textContent = l.join("\n\n"); $("#wlogd").hidden = false; } };
+      try {
+        const r = await wdPair(f);
+        showLog(r.log);
+        $("#wst").textContent = "จับคู่สำเร็จ กำลังเชื่อมต่อ…";
+        log("จับคู่ไร้สาย", r.host);
+        await connectWifi(r.host, r.port);
+      } catch (err) { showLog(err.log); $("#wst").textContent = ""; throw err; }
+    }, e.target);
+  }
   if ($("#selfc")) $("#selfc").onclick = (e) => guard(() => connectWifi(me.ip, 5555), e.target);
   $("#auto").onchange = (e) => localStorage.setItem("droidweb.autowifi", e.target.checked ? "1" : "0");
   el.querySelectorAll("[data-h]").forEach((b) => (b.onclick = () => guard(() => connectWifi(b.dataset.h, +b.dataset.p), b)));
