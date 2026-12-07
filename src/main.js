@@ -547,6 +547,7 @@ async function overviewApp(el, d) {
     card("การเชื่อมต่อ", '<span class="tag ok">แอป DroidWeb Helper</span>'),
     `<div class="stat"><div class="k">ใช้จากเครื่องอื่น</div><div><button class="ghost sm" id="ovlink">คัดลอกลิงก์ประจำตัว</button></div></div>`,
   ].join("") + (i.storageAccess ? "" : `<div class="stat wide"><div class="k">ยังดูไฟล์ไม่ได้</div><div>เปิดแอป DroidWeb Helper บนมือถือ แล้วกด “อนุญาตการเข้าถึงไฟล์”</div></div>`);
+  if ($("#ovlink")) $("#ovlink").onclick = () => guard(copyLink);
 }
 
 // ---------- หน้าจอ ----------
