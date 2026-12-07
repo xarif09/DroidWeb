@@ -32,12 +32,14 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Button filesButton;
     private Button touchButton;
     private Button forgetButton;
+    private Button manageButton;
     private Button updateButton;
     private boolean asking;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        boolean fresh = savedInstanceState == null && Intent.ACTION_MAIN.equals(getIntent().getAction());
         int pad = dp(20);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -61,6 +63,8 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         root.addView(relayStatus);
         relayHint = text("", 14, false);
         root.addView(relayHint);
+        manageButton = button(L.t("เปิดหน้าจัดการ", "Open the manager"), v -> WebActivity.open(this));
+        root.addView(manageButton);
         filesButton = button(L.t("อนุญาตการเข้าถึงไฟล์", "Allow file access"), v -> openFilesAccess());
         root.addView(filesButton);
         touchButton = button(L.t("อนุญาตให้ PC แตะหน้าจอ (ทำครั้งเดียว)", "Let the PC tap the screen (once)"), v -> {
@@ -128,6 +132,10 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         scroll.addView(root);
         setContentView(scroll);
         handleLink(getIntent());
+        if (fresh && RelayService.configured(this)) {
+            if (!RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_START);
+            WebActivity.open(this);
+        }
     }
 
     @Override
@@ -163,7 +171,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
                     askNotifications();
                     RelayService.send(this, RelayService.ACTION_START);
                     showRelay();
-                    if (!Environment.isExternalStorageManager()) openFilesAccess();
+                    if (!Environment.isExternalStorageManager()) openFilesAccess(); else WebActivity.open(this);
                 })
                 .setNegativeButton(L.t("ยกเลิก", "Cancel"), null)
                 .setOnDismissListener(dlg -> asking = false)
@@ -206,6 +214,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
                 : (files ? "" : L.t("ยังดูไฟล์จาก PC ไม่ได้ จนกว่าจะอนุญาตการเข้าถึงไฟล์\n", "Files are not available to the PC until you allow file access\n")) + RelayService.host(this));
         filesButton.setVisibility(cfg && !files ? View.VISIBLE : View.GONE);
         touchButton.setVisibility(cfg && InputService.instance == null ? View.VISIBLE : View.GONE);
+        manageButton.setVisibility(cfg && on ? View.VISIBLE : View.GONE);
         relayButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         forgetButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         relayButton.setText(on ? L.t("หยุดชั่วคราว", "Pause") : L.t("เริ่มทำงาน", "Start"));

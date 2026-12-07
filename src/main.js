@@ -1463,10 +1463,10 @@ window.__dw = { S, go, missing }; // ไว้ตรวจ/ดีบักจา
 renderHeader();
 const linked = parseLink(location.hash);
 if (linked) { relayCfg.set({ url: linked.u, room: linked.r }); history.replaceState(null, "", location.pathname + location.search); }
-if (SELF()) renderHeader();
+if (SELF()) { renderHeader(); $("#warn").innerHTML = ""; }
 S.join = parseJoin(location.hash);
 go(S.join ? "join" : location.hash.slice(1) || (LAN_PAGE ? "wifi" : "overview"));
 detectLan({ auto: true });
 // หน้านี้ถูกเปิดจาก server ของผู้ใช้เอง (relay): ออก QR ให้ทันทีโดยไม่ต้องตั้งค่าอะไร
-if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); renderHeader(); if (!S.dev) go(S.view); } });
+if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); renderHeader(); $("#warn").innerHTML = ""; if (!S.dev) go(S.view); } });
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });

@@ -55,6 +55,7 @@
             android:name=".ScreenService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <activity android:name=".WebActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity
             android:name=".ConsentActivity"
             android:exported="false"
