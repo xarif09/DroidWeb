@@ -327,6 +327,7 @@ export const DICT = {
   "ผ่านแอป": "via app",
   "เครือข่าย": "Network",
   "พื้นที่เก็บข้อมูล": "Storage",
+  "พื้นที่ว่าง": "Free storage",
   "การเข้าถึงไฟล์": "File access",
   "อนุญาตแล้ว": "Allowed",
   "ยังไม่อนุญาต": "Not allowed yet",

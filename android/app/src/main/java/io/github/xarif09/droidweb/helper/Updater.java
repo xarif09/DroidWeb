@@ -32,15 +32,15 @@ public class Updater extends BroadcastReceiver {
         try { return (int) c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return 0; }
     }
 
-    /** เรียก found บนเธรดหลักเมื่อมีรุ่นใหม่กว่าที่ติดตั้งอยู่ (เงียบเมื่อไม่มีหรือเช็กไม่ได้) */
+    /** เรียก found บนเธรดหลักพร้อมเลขรุ่นล่าสุดบน server (-1 เมื่อเช็กไม่ได้) */
     static void check(Context c, Found found) {
-        final int mine = current(c);
         new Thread(() -> {
+            int latest = -1;
             try (Response r = new OkHttpClient().newCall(new Request.Builder().url(BASE + "helper-version.txt").header("Cache-Control", "no-cache").build()).execute()) {
-                if (!r.isSuccessful() || r.body() == null) return;
-                int latest = Integer.parseInt(r.body().string().trim());
-                if (latest > mine) MAIN.post(() -> found.onUpdate(latest));
+                if (r.isSuccessful() && r.body() != null) latest = Integer.parseInt(r.body().string().trim());
             } catch (Exception ignored) {}
+            final int v = latest;
+            MAIN.post(() -> found.onUpdate(v));
         }).start();
     }
 

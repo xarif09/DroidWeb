@@ -35,10 +35,14 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Button manageButton;
     private Button updateButton;
     private Button scanButton;
+    private Button easyTab, advTab;
+    private LinearLayout easy, adv;
+    private boolean hasUpdate;
     private boolean asking;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);   // ไม่ใช้แถบหัวของระบบ: บน Android 15+ มันบังเนื้อหา
         super.onCreate(savedInstanceState);
         boolean fresh = savedInstanceState == null && Intent.ACTION_MAIN.equals(getIntent().getAction());
         int pad = dp(20);
@@ -53,23 +57,40 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         root.addView(text(L.t("ให้ PC ของคุณจัดการมือถือเครื่องนี้ผ่านหน้าเว็บ DroidWeb: ดูข้อมูลเครื่อง ไฟล์ และแอป",
                 "Lets your PC manage this phone from the DroidWeb web page: device info, files and apps."), 14, false));
 
-        updateButton = button(L.t("มีรุ่นใหม่ — กดเพื่ออัปเดต", "New version available — tap to update"), v -> {
+        updateButton = button(L.t("ตรวจหาอัปเดต", "Check for updates"), v -> {
             updateButton.setEnabled(false);
-            Updater.install(this, (text, done) -> { updateButton.setText(text); if (done) updateButton.setEnabled(true); });
+            if (hasUpdate) { Updater.install(this, (text, done) -> { updateButton.setText(text); if (done) updateButton.setEnabled(true); }); return; }
+            updateButton.setText(L.t("กำลังตรวจ…", "Checking…"));
+            Updater.check(this, latest -> { updateButton.setEnabled(true); showUpdate(latest, true); });
         });
-        updateButton.setVisibility(View.GONE);
         root.addView(updateButton);
 
+        // ---------- ปุ่มสลับโหมด ----------
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(0, dp(10), 0, 0);
+        easyTab = button("", v -> showMode(false));
+        advTab = button("", v -> showMode(true));
+        for (Button b : new Button[]{easyTab, advTab}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            b.setLayoutParams(lp);
+            tabs.addView(b);
+        }
+        root.addView(tabs);
+        easy = new LinearLayout(this);
+        easy.setOrientation(LinearLayout.VERTICAL);
+        root.addView(easy);
+
         relayStatus = text("", 17, true);
-        root.addView(relayStatus);
+        easy.addView(relayStatus);
         relayHint = text("", 14, false);
-        root.addView(relayHint);
+        easy.addView(relayHint);
         scanButton = button("", v -> scanQr());
-        root.addView(scanButton);
+        easy.addView(scanButton);
         manageButton = button(L.t("เปิดหน้าจัดการ", "Open the manager"), v -> WebActivity.open(this));
-        root.addView(manageButton);
+        easy.addView(manageButton);
         filesButton = button(L.t("อนุญาตการเข้าถึงไฟล์", "Allow file access"), v -> openFilesAccess());
-        root.addView(filesButton);
+        easy.addView(filesButton);
         touchButton = button(L.t("อนุญาตให้ PC แตะหน้าจอ (ทำครั้งเดียว)", "Let the PC tap the screen (once)"), v -> {
             new AlertDialog.Builder(this).setTitle(L.t("อนุญาตให้ PC แตะหน้าจอ", "Let the PC tap the screen"))
                 .setMessage(L.t("1. กด \"ไปที่การตั้งค่า\"\n2. แตะ \"แอปที่ติดตั้ง\" แล้วแตะ \"DroidWeb Helper\"\n3. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\nถ้าสวิตช์กดไม่ได้ (Samsung/Android 13 ขึ้นไป): ไปที่ การตั้งค่า > แอป > DroidWeb Helper > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่",
@@ -77,26 +98,22 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
                 .setPositiveButton(L.t("ไปที่การตั้งค่า", "Open settings"), (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
                 .setNegativeButton(L.t("ปิด", "Close"), null).show();
         });
-        root.addView(touchButton);
+        easy.addView(touchButton);
         relayButton = button("", v -> {
             if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
             else { askNotifications(); RelayService.send(this, RelayService.ACTION_START); }
         });
-        root.addView(relayButton);
+        easy.addView(relayButton);
         forgetButton = button(L.t("เลิกเชื่อมกับ PC นี้", "Unlink this PC"), v -> {
             if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
             RelayService.clear(this);
             showRelay();
         });
-        root.addView(forgetButton);
+        easy.addView(forgetButton);
 
         // ---------- โหมดขั้นสูง (ADB) ซ่อนไว้จนกว่าจะกดเปิด ----------
-        final LinearLayout adv = new LinearLayout(this);
+        adv = new LinearLayout(this);
         adv.setOrientation(LinearLayout.VERTICAL);
-        adv.setVisibility(View.GONE);
-        Button advToggle = button(L.t("โหมดขั้นสูงสำหรับนักพัฒนา (ADB)", "Advanced mode for developers (ADB)"), v -> adv.setVisibility(adv.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
-        ((LinearLayout.LayoutParams) advToggle.getLayoutParams()).topMargin = dp(28);
-        root.addView(advToggle);
         root.addView(adv);
 
         adv.addView(text(L.t("เปิด ADB ผ่าน Wi-Fi ให้เครื่องนี้โดยไม่ต้องใช้สาย สำหรับงานที่แอปทั่วไปทำไม่ได้ เช่น Logcat หรือดูหน้าจอ ต้องเปิดตัวเลือกสำหรับนักพัฒนา",
@@ -131,14 +148,45 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         adv.addView(text(L.t("ข้อควรรู้: เมื่อเปิดแล้ว อุปกรณ์อื่นใน Wi-Fi วงเดียวกันจะขอเชื่อมต่อ ADB ได้ (มือถือจะถามอนุญาตก่อนเสมอ) จึงควรใช้ในเครือข่ายที่ไว้ใจ พอร์ตจะปิดเองเมื่อรีบูตมือถือ",
                 "Note: once on, other devices on the same Wi-Fi can ask to connect by ADB (the phone always asks first), so use it on trusted networks. The port closes when the phone reboots."), 12, false));
 
+        adv.addView(button(L.t("← กลับโหมดปกติ", "← Back to normal mode"), v -> showMode(false)));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
+        Ui.fit(scroll);
         setContentView(scroll);
+        showMode(savedInstanceState != null && savedInstanceState.getBoolean("adv"));
         handleLink(getIntent());
         if (fresh && RelayService.configured(this)) {
             if (!RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_START);
             WebActivity.open(this);
         }
+    }
+
+    /** สลับระหว่างโหมดปกติ (ผ่านแอป) กับโหมดขั้นสูง (ADB) */
+    private void showMode(boolean advanced) {
+        easy.setVisibility(advanced ? View.GONE : View.VISIBLE);
+        adv.setVisibility(advanced ? View.VISIBLE : View.GONE);
+        easyTab.setText((advanced ? "" : "● ") + L.t("โหมดปกติ", "Normal mode"));
+        advTab.setText((advanced ? "● " : "") + L.t("โหมดขั้นสูง (ADB)", "Advanced (ADB)"));
+        easyTab.setAlpha(advanced ? 0.6f : 1f);
+        advTab.setAlpha(advanced ? 1f : 0.6f);
+    }
+
+    private void showUpdate(int latest, boolean asked) {
+        hasUpdate = latest > Updater.current(this);
+        if (hasUpdate) updateButton.setText(L.t("มีรุ่นใหม่ — กดเพื่ออัปเดต", "New version available — tap to update"));
+        else if (asked) updateButton.setText(latest < 0 ? L.t("ตรวจไม่ได้ — ไม่มีอินเทอร์เน็ต กดเพื่อลองใหม่", "Could not check — no internet. Tap to retry")
+                : L.t("เป็นรุ่นล่าสุดแล้ว — กดเพื่อตรวจอีกครั้ง", "Up to date — tap to check again"));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("adv", adv.getVisibility() == View.VISIBLE);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (adv.getVisibility() == View.VISIBLE) showMode(false); else super.onBackPressed();
     }
 
     @Override
@@ -267,7 +315,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         PairService.setListener(this);
         RelayService.setListener(this);
         showRelay();
-        Updater.check(this, v -> updateButton.setVisibility(View.VISIBLE));
+        Updater.check(this, latest -> showUpdate(latest, false));
         status.setText(PairService.getLastStatus());
         String ip = PairService.wifiIp();
         address.setText(ip == null ? L.t("ยังไม่ได้ต่อ Wi-Fi", "Not connected to Wi-Fi") : L.t("IP ของเครื่องนี้: ", "This phone's IP: ") + ip);

@@ -33,10 +33,30 @@ public class WebActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         super.onCreate(state);
-        setTitle("DroidWeb");
         web = new WebView(this);
-        setContentView(web);
+        // แถบหัวของแอปเอง: ชื่อ + ปุ่มกลับไปหน้าจับคู่/ตั้งค่า (สแกน QR, อัปเดต, อนุญาตสิทธิ์, หยุด, เลิกเชื่อม)
+        float d = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.setPadding((int) (16 * d), (int) (2 * d), (int) (8 * d), (int) (2 * d));
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("DroidWeb");
+        title.setTextSize(18);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        bar.addView(title, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.Button back = new android.widget.Button(this);
+        back.setAllCaps(false);
+        back.setText(L.t("จับคู่ / ตั้งค่า", "Pair / settings"));
+        back.setOnClickListener(v -> finish());
+        bar.addView(back, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        android.widget.LinearLayout page = new android.widget.LinearLayout(this);
+        page.setOrientation(android.widget.LinearLayout.VERTICAL);
+        page.addView(bar, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        page.addView(web, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+        Ui.fit(page);
+        setContentView(page);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -81,19 +101,6 @@ public class WebActivity extends Activity {
         }
         picking.onReceiveValue(out);
         picking = null;
-    }
-
-    /** ปุ่มบนแถบหัว: กลับไปหน้าจับคู่/ตั้งค่า (สแกน QR, อนุญาตสิทธิ์, หยุด, เลิกเชื่อม) */
-    @Override
-    public boolean onCreateOptionsMenu(android.view.Menu menu) {
-        menu.add(0, 1, 0, L.t("จับคู่ / ตั้งค่า", "Pair / settings")).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(android.view.MenuItem item) {
-        if (item.getItemId() == 1) { finish(); return true; }
-        return super.onOptionsItemSelected(item);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }

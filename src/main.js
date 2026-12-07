@@ -44,7 +44,7 @@ if (S.pkg) S.project = getProject(S.pkg);
 // ---------------- helpers ----------------
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtSize = (n) => { n = Number(n); return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB"; };
+const fmtSize = (n) => { n = Number(n); return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(1) + " GB"; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function toast(msg, kind = "info") {
@@ -542,7 +542,7 @@ async function overviewApp(el, d) {
     card("แบตเตอรี่", i.battery >= 0 ? `${i.battery}%${i.charging ? " ⚡" : ""}${i.temp ? ` · ${(i.temp / 10).toFixed(1)}°C` : ""}` : "-"),
     card("หน้าจอ", esc(i.screen || "-")),
     card("เครือข่าย", esc(i.network || "-")),
-    card("พื้นที่เก็บข้อมูล", `ว่าง ${fmtSize(i.storageFree)} จาก ${fmtSize(i.storageTotal)}`),
+    card("พื้นที่ว่าง", `${fmtSize(i.storageFree)} / ${fmtSize(i.storageTotal)}`),
     card("การเข้าถึงไฟล์", i.storageAccess ? '<span class="tag ok">อนุญาตแล้ว</span>' : '<span class="tag warn">ยังไม่อนุญาต</span>'),
     card("การเชื่อมต่อ", '<span class="tag ok">แอป DroidWeb Helper</span>'),
     `<div class="stat"><div class="k">ใช้จากเครื่องอื่น</div><div><button class="ghost sm" id="ovlink">คัดลอกลิงก์ประจำตัว</button></div></div>`,
