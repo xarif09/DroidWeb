@@ -56,6 +56,8 @@ final class Agent {
                 case "read": read(new File(req.getString("path"))); break;
                 case "sh": sh(req.getString("cmd")); break;
                 case "write": beginWrite(new File(req.getString("path"))); break;
+                case "screen": screen(); break;
+                case "input": reply(input(req)); finish(); break;
                 default: reply(fail("unknown op: " + op)); finish();
             }
         } catch (Throwable e) {
@@ -113,6 +115,46 @@ final class Agent {
         return f.exists() ? "denied" : "not_found";
     }
 
+    // ---------- หน้าจอ: ขออนุญาตครั้งแรก แล้วส่งภาพ JPEG ต่อเนื่องจนกว่าหน้าเว็บจะปิด ----------
+    private void screen() throws Exception {
+        if (!ScreenService.active()) {
+            ScreenService.denied = false;
+            ScreenService.ask(ctx);
+            long end = System.currentTimeMillis() + 60000;
+            while (!closed && !ScreenService.active() && !ScreenService.denied && System.currentTimeMillis() < end) Thread.sleep(200);
+            ScreenService.cancelAsk(ctx);
+            if (!ScreenService.active()) { reply(fail(ScreenService.denied ? "screen_denied" : "screen_timeout")); finish(); return; }
+        }
+        ScreenService s = ScreenService.instance;
+        if (s == null) { reply(fail("screen_timeout")); finish(); return; }
+        reply(ok().put("w", s.realW).put("h", s.realH).put("touch", InputService.instance != null));
+        long last = -1;
+        while (!closed && ScreenService.active()) {
+            byte[] j; long q;
+            synchronized (s.lock) { if (s.seq == last) s.lock.wait(1000); j = s.jpeg; q = s.seq; }
+            if (j == null || q == last) continue;
+            if (ws.queueSize() > 512 * 1024) { Thread.sleep(30); continue; }
+            if (!ws.send(ByteString.of(j))) break;
+            last = q;
+        }
+        finish();
+    }
+
+    private JSONObject input(JSONObject r) throws Exception {
+        InputService in = InputService.instance;
+        if (in == null) return fail("need_touch");
+        String t = r.optString("t");
+        boolean done;
+        if ("key".equals(t)) done = in.key(r.optString("k"));
+        else {
+            float x = (float) r.optDouble("x"), y = (float) r.optDouble("y");
+            float x2 = (float) r.optDouble("x2", x), y2 = (float) r.optDouble("y2", y);
+            long ms = r.optLong("ms", "long".equals(t) ? 700 : "swipe".equals(t) ? 300 : 1);
+            done = in.gesture(x, y, x2, y2, ms);
+        }
+        return done ? ok() : fail("input_failed");
+    }
+
     // ---------- ข้อมูลเครื่อง ----------
     private JSONObject info() throws Exception {
         JSONObject o = ok();
@@ -142,6 +184,7 @@ final class Agent {
             o.put("storageFree", fs.getAvailableBytes()).put("storageTotal", fs.getTotalBytes());
         } catch (Throwable ignored) {}
         o.put("storageAccess", Environment.isExternalStorageManager());
+        o.put("touch", InputService.instance != null).put("screenOn", ScreenService.active());
         return o;
     }
 

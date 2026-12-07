@@ -81,6 +81,18 @@ export class AgentDevice {
   async spawn() { throw new Error("คำสั่งแบบต่อเนื่องต้องใช้โหมดขั้นสูง (ADB)"); }
   async getProp(k) { return (await this.sh("getprop " + k)).trim(); }
   async info() { return this.call("info"); }
+
+  /** ภาพหน้าจอสดผ่านแอป (ผู้ใช้กด “เริ่มเลย” บนมือถือครั้งแรก): onFrame(Uint8Array JPEG); คืน { info:{w,h,touch}, stop() } */
+  async screen(onFrame, onEnd) {
+    const c = await this._open({ op: "screen" });
+    const first = await c.next();
+    if (!first || first instanceof Uint8Array || !first.ok) { try { c.ws.close(); } catch {} throw new Error(explain(first?.error || "มือถือไม่ตอบ")); }
+    (async () => { for (;;) { const m = await c.next(); if (!m) break; if (m instanceof Uint8Array) onFrame(m); } onEnd?.(); })();
+    return { info: first, stop: () => { try { c.ws.close(); } catch {} } };
+  }
+
+  /** แตะ/ปัด/ปุ่ม: {t:"tap"|"long"|"swipe"|"key", x, y, x2, y2, ms, k} พิกัดเป็นพิกเซลจริงของจอมือถือ */
+  async input(a) { return this.call("input", a); }
   async apps(all) { return (await this.call("apps", { all: !!all })).apps; }
   async rm(path) { await this.call("rm", { path }); }
   async mkdir(path) { await this.call("mkdir", { path }); }
@@ -118,6 +130,11 @@ function explain(code) {
     need_storage: "มือถือยังไม่ได้อนุญาตให้แอปเข้าถึงไฟล์ — เปิดแอป DroidWeb Helper แล้วกด “อนุญาตการเข้าถึงไฟล์”",
     not_found: "ไม่พบไฟล์หรือโฟลเดอร์นี้",
     denied: "Android ไม่อนุญาตให้แอปเข้าถึงตำแหน่งนี้",
+    screen_denied: "บนมือถือกด “ยกเลิก” ที่หน้าต่างแชร์หน้าจอ — กดดูหน้าจอใหม่แล้วกด “เริ่มเลย” บนมือถือ",
+    screen_timeout: "มือถือยังไม่ได้กด “เริ่มเลย” ภายใน 1 นาที — ดูที่แจ้งเตือนบนมือถือ แล้วลองใหม่",
+    need_touch: "ยังไม่ได้อนุญาตให้ PC แตะหน้าจอ — เปิดแอป DroidWeb Helper แล้วกด “อนุญาตให้ PC แตะหน้าจอ”",
+    "unknown op: screen": "แอป DroidWeb Helper บนมือถือเป็นรุ่นเก่า — เปิดแอปแล้วกดอัปเดต",
+    "unknown op: input": "แอป DroidWeb Helper บนมือถือเป็นรุ่นเก่า — เปิดแอปแล้วกดอัปเดต",
   }[code] || String(code || "มือถือตอบกลับผิดพลาด");
 }
 

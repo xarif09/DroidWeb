@@ -535,7 +535,73 @@ async function overviewApp(el, d) {
 }
 
 // ---------- หน้าจอ ----------
+// ---------- หน้าจอผ่านแอป (ไม่ใช้ ADB) ----------
+function screenApp(el) {
+  const d = S.dev;
+  el.innerHTML = `<div class="scr-wrap">
+  <div class="scr-bar">
+    <h2>หน้าจอมือถือ</h2>
+    <button id="sStart">${icon("screen")}<span>ดูหน้าจอ</span></button>
+    <button class="ghost" id="sStop" hidden>${icon("close")}<span>หยุด</span></button>
+  </div>
+  <div id="sMsg" class="muted"></div>
+  <div class="scr-stage" id="stage" hidden>
+    <img id="scr" alt="" draggable="false">
+    <div class="scr-keys">
+      <button class="icon-btn" data-k="back" title="ย้อนกลับ">${icon("back")}</button>
+      <button class="icon-btn" data-k="home" title="หน้าหลัก">${icon("home")}</button>
+      <button class="icon-btn" data-k="recents" title="แอปล่าสุด">${icon("recents")}</button>
+      <button class="icon-btn" data-k="notifications" title="แถบแจ้งเตือน">${icon("bell")}</button>
+    </div>
+  </div>
+  <p class="muted small" id="sHelp" hidden>คลิก = แตะ · คลิกค้าง = แตะค้าง · ลากเมาส์ = ปัด · หมุนลูกกลิ้งเมาส์ = เลื่อนขึ้นลง</p></div>`;
+  let sess = null, url = null, info = null;
+  const msg = (t, kind = "") => { $("#sMsg").className = kind === "err" ? "err" : "muted"; $("#sMsg").innerHTML = t; };
+  const stop = () => {
+    sess?.stop(); sess = null;
+    if (url) { URL.revokeObjectURL(url); url = null; }
+    if (!$("#sStart")) return;
+    $("#sStart").hidden = false; $("#sStop").hidden = true; $("#stage").hidden = true; $("#sHelp").hidden = true;
+  };
+  S.stoppers.push(stop);
+  $("#sStart").onclick = () => guard(async () => {
+    msg(`${icon("mobile")} <b>ดูที่มือถือ:</b> กด “เริ่มเลย” ที่หน้าต่างแชร์หน้าจอ (ถ้าไม่เห็นหน้าต่าง ให้แตะแจ้งเตือน “PC ขอดูหน้าจอมือถือ”)`);
+    try {
+      sess = await d.screen((jpg) => {
+        const img = $("#scr"); if (!img) return;
+        const u = URL.createObjectURL(new Blob([jpg], { type: "image/jpeg" }));
+        img.src = u; if (url) URL.revokeObjectURL(url); url = u;
+      }, () => { if ($("#sMsg") && sess) { msg("หยุดแชร์หน้าจอแล้ว"); stop(); } });
+    } catch (e) { msg(esc(e.message), "err"); return; }
+    info = sess.info;
+    $("#sStart").hidden = true; $("#sStop").hidden = false; $("#stage").hidden = false; $("#sHelp").hidden = false;
+    msg(info.touch ? "" : `ดูหน้าจอได้แล้ว แต่ยังแตะจาก PC ไม่ได้ — บนมือถือเปิดแอป DroidWeb Helper แล้วกด “อนุญาตให้ PC แตะหน้าจอ” (ทำครั้งเดียว)`);
+  }, $("#sStart"));
+  $("#sStop").onclick = () => { stop(); msg(""); };
+  // แปลงตำแหน่งเมาส์บนภาพเป็นพิกเซลจริงของจอมือถือ
+  const img = $("#scr");
+  const pos = (e) => { const r = img.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * info.w), Math.round((e.clientY - r.top) / r.height * info.h)]; };
+  const send = (a) => d.input(a).catch((e) => msg(esc(e.message), "err"));
+  let down = null;
+  img.onmousedown = (e) => { if (e.button !== 0 || !info) return; e.preventDefault(); down = { p: pos(e), t: performance.now() }; };
+  img.onmouseup = (e) => {
+    if (!down || !info) return;
+    const [x, y] = down.p, [x2, y2] = pos(e), dt = performance.now() - down.t; down = null;
+    if (Math.hypot(x2 - x, y2 - y) < info.w * 0.02) send(dt > 500 ? { t: "long", x, y } : { t: "tap", x, y });
+    else send({ t: "swipe", x, y, x2, y2, ms: Math.max(120, Math.min(dt, 1500)) });
+  };
+  img.onmouseleave = () => (down = null);
+  let wheelBusy = false;
+  img.onwheel = (e) => {
+    e.preventDefault(); if (!info || wheelBusy) return; wheelBusy = true; setTimeout(() => (wheelBusy = false), 350);
+    const [x, y] = pos(e), dy = Math.round(info.h * 0.3) * Math.sign(e.deltaY);
+    send({ t: "swipe", x, y, x2: x, y2: Math.max(1, Math.min(info.h - 1, y - dy)), ms: 250 });
+  };
+  el.querySelector(".scr-keys").onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) send({ t: "key", k: b.dataset.k }); };
+}
+
 VIEWS.screen = (el) => {
+  if (S.dev?.agent) return screenApp(el);
   if (needAdb(el, "ดูหน้าจอ")) return;
   el.innerHTML = `<h2>หน้าจอ & Layout</h2>
   <div class="screen-wrap">

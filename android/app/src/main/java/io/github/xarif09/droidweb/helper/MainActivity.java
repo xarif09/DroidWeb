@@ -30,6 +30,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private TextView relayHint;
     private Button relayButton;
     private Button filesButton;
+    private Button touchButton;
     private Button forgetButton;
     private Button updateButton;
     private boolean asking;
@@ -59,6 +60,14 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         root.addView(relayHint);
         filesButton = button(L.t("อนุญาตการเข้าถึงไฟล์", "Allow file access"), v -> openFilesAccess());
         root.addView(filesButton);
+        touchButton = button(L.t("อนุญาตให้ PC แตะหน้าจอ (ทำครั้งเดียว)", "Let the PC tap the screen (once)"), v -> {
+            new AlertDialog.Builder(this).setTitle(L.t("อนุญาตให้ PC แตะหน้าจอ", "Let the PC tap the screen"))
+                .setMessage(L.t("1. กด \"ไปที่การตั้งค่า\"\n2. แตะ \"แอปที่ติดตั้ง\" แล้วแตะ \"DroidWeb Helper\"\n3. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\nถ้าสวิตช์กดไม่ได้ (Samsung/Android 13 ขึ้นไป): ไปที่ การตั้งค่า > แอป > DroidWeb Helper > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่",
+                    "1. Tap \"Open settings\"\n2. Tap \"Installed apps\" then \"DroidWeb Helper\"\n3. Turn it on and tap \"Allow\"\n\nIf the switch is greyed out (Android 13+): Settings > Apps > DroidWeb Helper > ⋮ > \"Allow restricted settings\", then try again"))
+                .setPositiveButton(L.t("ไปที่การตั้งค่า", "Open settings"), (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton(L.t("ปิด", "Close"), null).show();
+        });
+        root.addView(touchButton);
         relayButton = button("", v -> {
             if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
             else { askNotifications(); RelayService.send(this, RelayService.ACTION_START); }
@@ -193,6 +202,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
                 "On the PC open DroidWeb, then scan the QR shown there with this phone's camera")
                 : (files ? "" : L.t("ยังดูไฟล์จาก PC ไม่ได้ จนกว่าจะอนุญาตการเข้าถึงไฟล์\n", "Files are not available to the PC until you allow file access\n")) + RelayService.host(this));
         filesButton.setVisibility(cfg && !files ? View.VISIBLE : View.GONE);
+        touchButton.setVisibility(cfg && InputService.instance == null ? View.VISIBLE : View.GONE);
         relayButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         forgetButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         relayButton.setText(on ? L.t("หยุดชั่วคราว", "Pause") : L.t("เริ่มทำงาน", "Start"));

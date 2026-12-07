@@ -38,10 +38,13 @@ import refresh from "@material-symbols/svg-400/rounded/refresh.svg?raw";
 import home from "@material-symbols/svg-400/rounded/home.svg?raw";
 import chevron from "@material-symbols/svg-400/rounded/chevron_right.svg?raw";
 import close from "@material-symbols/svg-400/rounded/close.svg?raw";
+import back from "@material-symbols/svg-400/rounded/arrow_back.svg?raw";
+import bell from "@material-symbols/svg-400/rounded/notifications.svg?raw";
+import recents from "@material-symbols/svg-400/rounded/stacks.svg?raw";
 import openNew from "@material-symbols/svg-400/rounded/open_in_new.svg?raw";
 
 const RAW = { globe, wifi, mobile, screen, folder, apps, terminal, rocket, pkg, search, logcat, diff, net, spec, menu, usb, linkOff, cable, touch, radar, android,
-  image, movie, music, doc, zip, file, pdf, apk, download, del, upload, newFolder, up, refresh, home, chevron, close, openNew };
+  image, movie, music, doc, zip, file, pdf, apk, download, del, upload, newFolder, up, refresh, home, chevron, close, openNew, back, bell, recents };
 
 /** คืน SVG ของไอคอน (สีตามตัวอักษรรอบข้าง ขนาดคุมด้วย CSS .ic) */
 export const icon = (name, cls = "") => (RAW[name] || "").replace("<svg ", `<svg class="ic ${cls}" aria-hidden="true" focusable="false" `);
