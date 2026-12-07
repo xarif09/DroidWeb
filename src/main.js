@@ -1,5 +1,5 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, helperRelay } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, helperRelay, selfRelay } from "./adb.js";
 import { connectAgent } from "./agent.js";
 const HELPER_APK = "https://github.com/xarif09/DroidWeb/releases/download/helper-latest/droidweb-helper.apk";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -108,7 +108,7 @@ function bindRelay() {
     if (!confirm(tr("สร้าง QR ใหม่? มือถือที่เชื่อมไว้จะต้องสแกนใหม่"))) return;
     guard(async () => {
       const r = S.helper && !S.helper.needCode ? await helperRelay(true).catch(() => null) : null;
-      relayCfg.set(r?.configured ? { url: r.url, room: r.room } : { url: c.url });
+      relayCfg.set(r?.configured ? { url: r.url, room: r.room } : (await selfRelay()) || { url: c.url });
       S.relay = null; relayAutoTried = false;
       go(S.view);
     }, e.target);
@@ -1449,4 +1449,6 @@ renderHeader();
 S.join = parseJoin(location.hash);
 go(S.join ? "join" : location.hash.slice(1) || (LAN_PAGE ? "wifi" : "overview"));
 detectLan({ auto: true });
+// หน้านี้ถูกเปิดจาก server ของผู้ใช้เอง (relay): ออก QR ให้ทันทีโดยไม่ต้องตั้งค่าอะไร
+if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); if (!S.dev) go(S.view); } });
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });

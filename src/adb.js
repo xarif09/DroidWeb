@@ -223,8 +223,20 @@ export async function connectRelay(base, room, name) {
 }
 /** ลิงก์ที่ให้มือถือสแกน: เปิดหน้าเว็บสาธารณะ แล้วส่งต่อเข้าแอป DroidWeb Helper (ข้อมูลอยู่หลัง # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์ใด) */
 export const PUBLIC_URL = "https://xarif09.github.io/DroidWeb/";
+/** ที่อยู่ของหน้านี้เอง (ไม่รวมชื่อไฟล์) — ใช้เมื่อหน้านี้ถูกเสิร์ฟจาก relay โดยตรง */
+const HERE = new URL(".", location.href).href.replace(/\/+$/, "");
+/** หน้านี้ถูกเสิร์ฟจาก relay ที่ออกห้องได้เองหรือไม่: คืน { url, room } หรือ null (ไม่ต้องตั้งค่าอะไรบน PC) */
+export async function selfRelay() {
+  if (!/^https?:/.test(HERE)) return null;
+  try {
+    const j = await (await fetch(HERE + "/health", { signal: AbortSignal.timeout(5000), cache: "no-store" })).json();
+    if (j.app !== "droidweb-relay" || !j.open) return null;
+    const r = await (await fetch(HERE + "/new", { signal: AbortSignal.timeout(8000), cache: "no-store" })).json();
+    return r.room ? { url: HERE, room: r.room } : null;
+  } catch { return null; }
+}
 const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-export const joinLink = (base, room) => PUBLIC_URL + "#join=" + b64u(JSON.stringify({ u: base, r: room }));
+export const joinLink = (base, room) => (base === HERE ? HERE + "/" : PUBLIC_URL) + "#join=" + b64u(JSON.stringify({ u: base, r: room }));
 export function parseJoin(hash) {
   const m = /^#?join=([A-Za-z0-9_-]+)/.exec(hash || "");
   if (!m) return null;

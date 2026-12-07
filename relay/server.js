@@ -6,6 +6,9 @@
 //   RELAY_KEY   (จำเป็น) รหัสลับสำหรับออก "ห้อง" ใหม่ — เฉพาะเจ้าของเท่านั้นที่ควรรู้
 //   RELAY_HOST  ที่อยู่ที่จะฟัง (ค่าเริ่มต้น 127.0.0.1 — ให้ reverse proxy/Funnel เป็นคนเปิดออกภายนอก)
 //   RELAY_PORT  พอร์ต (ค่าเริ่มต้น 8770)
+//   RELAY_OPEN  ตั้งเป็น 0 เพื่อบังคับให้ต้องใช้ RELAY_KEY ในการออกห้อง (ค่าเริ่มต้น: หน้าเว็บออกห้องเองได้ จำกัดจำนวนต่อ IP)
+//   RELAY_SITE  ที่มาของหน้าเว็บ DroidWeb ที่ relay นี้เสิร์ฟเอง: URL หรือโฟลเดอร์ในเครื่อง (ค่าเริ่มต้น GitHub Pages ของโครงการ)
+//   RELAY_PREFIX  prefix ของ reverse proxy ถ้า proxy ไม่ได้ตัดออกให้ (ค่าเริ่มต้น /droidweb)
 //
 // เส้นทาง (ดูเฉพาะส่วนท้ายของ path จึงวางหลัง prefix ใดก็ได้ เช่น /droidweb/...):
 //   GET  .../health                 ตรวจว่า relay ทำงาน
@@ -16,12 +19,18 @@
 //   WS   .../data?room=T&conn=C     มือถือ: ช่องข้อมูล ADB ที่จับคู่กับ client ข้างบน
 import http from "node:http";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { WebSocketServer } from "ws";
 
-const VERSION = 2;
+const VERSION = 3;
 const KEY = process.env.RELAY_KEY || "";
 const HOST = process.env.RELAY_HOST || "127.0.0.1";
 const PORT = +(process.env.RELAY_PORT || 8770);
+const OPEN = process.env.RELAY_OPEN !== "0";
+const SITE = process.env.RELAY_SITE || "https://xarif09.github.io/DroidWeb/";
+const PREFIX = (process.env.RELAY_PREFIX || "/droidweb").replace(/\/+$/, "");
+const ROOMS_PER_HOUR = 20;        // ห้องใหม่ต่อ IP เมื่อออกห้องโดยไม่ใช้รหัส
 if (KEY.length < 16) {
   console.error("ต้องตั้ง RELAY_KEY (อย่างน้อย 16 ตัวอักษร) ก่อนเริ่ม relay");
   process.exit(1);
@@ -63,6 +72,47 @@ function locked(ip) {
 }
 const fail = (ip) => fails.set(ip, [...(fails.get(ip) || []), Date.now()]);
 setInterval(() => { const now = Date.now(); for (const [ip, l] of fails) if (!l.some((t) => now - t < 5 * 60000)) fails.delete(ip); }, 60000).unref();
+
+// ---------- จำกัดการออกห้องแบบไม่ใช้รหัส ----------
+const minted = new Map(); // ip -> [เวลา]
+function mayMint(ip) {
+  const now = Date.now();
+  const list = (minted.get(ip) || []).filter((t) => now - t < 3600000);
+  if (list.length >= ROOMS_PER_HOUR) { minted.set(ip, list); return false; }
+  list.push(now); minted.set(ip, list);
+  return true;
+}
+setInterval(() => { const now = Date.now(); for (const [ip, l] of minted) if (!l.some((t) => now - t < 3600000)) minted.delete(ip); }, 600000).unref();
+
+// ---------- หน้าเว็บ DroidWeb ----------
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", json: "application/json", webmanifest: "application/manifest+json", png: "image/png", ico: "image/x-icon", wasm: "application/wasm", woff2: "font/woff2" };
+const pages = new Map(); // ไฟล์ -> { at, body }
+async function sitePage(file) {
+  const hit = pages.get(file);
+  if (hit && Date.now() - hit.at < 5 * 60000) return hit.body;
+  let body;
+  if (/^https?:/i.test(SITE)) {
+    const r = await fetch(new URL(file, SITE.endsWith("/") ? SITE : SITE + "/"), { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return hit ? hit.body : null;
+    body = Buffer.from(await r.arrayBuffer());
+  } else {
+    try { body = await fs.promises.readFile(path.join(SITE, file)); } catch { return null; }
+  }
+  if (pages.size > 200) pages.clear();
+  pages.set(file, { at: Date.now(), body });
+  return body;
+}
+async function serveSite(url, res) {
+  let p = decodeURIComponent(url.pathname);
+  if (PREFIX && (p === PREFIX || p.startsWith(PREFIX + "/"))) p = p.slice(PREFIX.length);
+  const file = p.replace(/^\/+/, "") || "index.html";
+  if (!/^[\w.\-/]+$/.test(file) || file.includes("..")) return false;
+  const body = await sitePage(file).catch(() => null);
+  if (!body) return false;
+  const ext = file.split(".").pop().toLowerCase();
+  res.writeHead(200, { "content-type": TYPES[ext] || "application/octet-stream", "cache-control": file.startsWith("assets/") ? "public, max-age=604800" : "no-cache" }).end(body);
+  return true;
+}
 
 // ---------- ห้อง ----------
 /** id -> { device: ws|null, name, watchers:Set<ws>, pending: Map<conn,{client,timer,queue}>, pairs: number } */
@@ -110,15 +160,23 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
   const what = last(url.pathname);
   if (req.method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-headers": "*" }).end(); return; }
-  if (what === "health") { res.writeHead(200, cors).end(JSON.stringify({ app: "droidweb-relay", version: VERSION })); return; }
+  if (what === "health") { res.writeHead(200, cors).end(JSON.stringify({ app: "droidweb-relay", version: VERSION, open: OPEN })); return; }
   if (what === "new") {
     const ip = ipOf(req);
     if (locked(ip)) { res.writeHead(429, cors).end(JSON.stringify({ error: "ลองผิดหลายครั้งเกินไป รอ 5 นาที" })); return; }
-    if (!safeEq(req.headers["x-relay-key"] || url.searchParams.get("key") || "", KEY)) { fail(ip); res.writeHead(401, cors).end(JSON.stringify({ error: "รหัส relay ไม่ถูกต้อง" })); return; }
+    const given = String(req.headers["x-relay-key"] || url.searchParams.get("key") || "");
+    if (!given && OPEN) {
+      if (!mayMint(ip)) { res.writeHead(429, cors).end(JSON.stringify({ error: "ออก QR ใหม่บ่อยเกินไป ลองอีกครั้งในหนึ่งชั่วโมง" })); return; }
+      res.writeHead(200, cors).end(JSON.stringify({ room: newToken() }));
+      return;
+    }
+    if (!safeEq(given, KEY)) { fail(ip); res.writeHead(401, cors).end(JSON.stringify({ error: "รหัส relay ไม่ถูกต้อง" })); return; }
     res.writeHead(200, cors).end(JSON.stringify({ room: newToken() }));
     return;
   }
-  res.writeHead(404, cors).end(JSON.stringify({ error: "not found" }));
+  const notFound = () => res.writeHead(404, cors).end(JSON.stringify({ error: "not found" }));
+  if (req.method !== "GET") return notFound();
+  serveSite(url, res).then((ok) => { if (!ok) notFound(); }, notFound);
 });
 
 // ---------- WebSocket ----------
