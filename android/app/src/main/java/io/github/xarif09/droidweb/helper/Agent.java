@@ -55,6 +55,9 @@ final class Agent {
                 case "sh": sh(req.getString("cmd")); break;
                 case "write": beginWrite(new File(req.getString("path"))); break;
                 case "screen": screen(); break;
+                case "screenstop":   // หน้าเว็บกด "หยุดดูหน้าจอ": เลิกแชร์หน้าจอที่มือถือด้วย
+                    if (ScreenService.active()) ctx.startService(new Intent(ctx, ScreenService.class).setAction("stop"));
+                    reply(ok()); finish(); break;
                 case "input": reply(input(req)); finish(); break;
                 default: reply(fail("unknown op: " + op)); finish();
             }

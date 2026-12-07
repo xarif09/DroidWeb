@@ -328,6 +328,8 @@ export const DICT = {
   "เครือข่าย": "Network",
   "พื้นที่เก็บข้อมูล": "Storage",
   "พื้นที่ว่าง": "Free storage",
+  "หยุดดูหน้าจอ": "Stop viewing",
+  "หยุดแล้ว — มือถือเลิกแชร์หน้าจอแล้ว": "Stopped — the phone is no longer sharing its screen",
   "การเข้าถึงไฟล์": "File access",
   "อนุญาตแล้ว": "Allowed",
   "ยังไม่อนุญาต": "Not allowed yet",

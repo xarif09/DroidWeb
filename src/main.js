@@ -530,7 +530,7 @@ function screenApp(el) {
   <div class="scr-bar">
     <h2>หน้าจอมือถือ</h2>
     <button id="sStart">${icon("screen")}<span>ดูหน้าจอ</span></button>
-    <button class="ghost" id="sStop" hidden>${icon("close")}<span>หยุด</span></button>
+    <button class="ghost" id="sStop" hidden>${icon("close")}<span>หยุดดูหน้าจอ</span></button>
   </div>
   <div id="sMsg" class="muted"></div>
   <div class="scr-stage" id="stage" hidden>
@@ -565,7 +565,7 @@ function screenApp(el) {
     $("#sStart").hidden = true; $("#sStop").hidden = false; $("#stage").hidden = false; $("#sHelp").hidden = false;
     msg(info.touch ? "" : `ดูหน้าจอได้แล้ว แต่ยังแตะจาก PC ไม่ได้ — บนมือถือเปิดแอป DroidWeb Helper แล้วกด “อนุญาตให้ PC แตะหน้าจอ” (ทำครั้งเดียว)`);
   }, $("#sStart"));
-  $("#sStop").onclick = () => { stop(); msg(""); };
+  $("#sStop").onclick = () => { stop(); d.call("screenstop").catch(() => {}); msg("หยุดแล้ว — มือถือเลิกแชร์หน้าจอแล้ว"); };
   // แปลงตำแหน่งเมาส์บนภาพเป็นพิกเซลจริงของจอมือถือ
   const img = $("#scr");
   const pos = (e) => { const r = img.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / r.width * info.w), Math.round((e.clientY - r.top) / r.height * info.h)]; };

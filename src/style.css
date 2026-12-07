@@ -288,4 +288,4 @@ pre.code { background: var(--surface-high); padding: 14px; border-radius: 16px; 
   .tile { grid-template-columns: 26px minmax(0, 1fr) 70px; } .tile .dt { display: none; }
   .app { flex-wrap: wrap; } .app-act { width: 100%; justify-content: flex-start; padding-left: 48px; }
 }
-.fm-sel[hidden], .fm-prog[hidden], .ctx[hidden] { display: none; }
+[hidden] { display: none !important; }
