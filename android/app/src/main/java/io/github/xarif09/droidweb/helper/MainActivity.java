@@ -44,6 +44,9 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         root.setPadding(pad, pad, pad, pad);
 
         root.addView(text("DroidWeb Helper", 26, true));
+        String ver = "";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
+        root.addView(text(L.t("เวอร์ชัน ", "Version ") + ver, 13, false));
         root.addView(text(L.t("ให้ PC ของคุณจัดการมือถือเครื่องนี้ผ่านหน้าเว็บ DroidWeb: ดูข้อมูลเครื่อง ไฟล์ และแอป",
                 "Lets your PC manage this phone from the DroidWeb web page: device info, files and apps."), 14, false));
 

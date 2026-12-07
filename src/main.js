@@ -246,6 +246,15 @@ function renderHeader() {
   $("#lang").innerHTML = `<button class="${getLang() === "th" ? "on" : ""}" data-l="th">ไทย</button><button class="${getLang() === "en" ? "on" : ""}" data-l="en">EN</button>`;
   $("#lang").querySelectorAll("button").forEach((b) => (b.onclick = () => b.dataset.l !== getLang() && setLang(b.dataset.l)));
   $("#btn-disc")?.addEventListener("click", async () => { await S.dev?.close(); });
+  renderVersion();
+}
+
+/** เลขรุ่นมุมล่างซ้าย: หน้าเว็บ และแอป Helper บนมือถือที่เชื่อมอยู่ */
+function renderVersion() {
+  const f = document.querySelector(".side-foot"); if (!f) return;
+  const dev = S.dev;
+  f.innerHTML = `เว็บ DroidWeb v${esc(__WEB_VERSION__)}` + (dev?.agent ? `<br>แอปบนมือถือ ${dev._appVer ? "v" + esc(dev._appVer) : "…"}` : "");
+  if (dev?.agent && dev._appVer === undefined) { dev._appVer = null; dev.info().then((i) => { dev._appVer = i.app || "?"; if (S.dev === dev) renderVersion(); }).catch(() => {}); }
 }
 
 const onConnected = (adb, via) => onDevice(new Device(adb), via);
