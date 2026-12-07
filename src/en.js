@@ -298,6 +298,8 @@ export const DICT = {
   "ที่อยู่นี้ไม่ใช่ DroidWeb relay": "This address is not a DroidWeb relay",
   "รหัส relay ไม่ถูกต้อง": "Wrong relay key",
   "มือถือปิดการเชื่อมต่อ — เปิดแอป DroidWeb Helper แล้วกด “เปิด ADB ผ่าน Wi-Fi” ก่อน (ต้องทำใหม่หลังรีบูตมือถือ)": "The phone closed the connection — open DroidWeb Helper and press “Enable ADB over Wi-Fi” first (again after each reboot)",
+  "มือถืออยู่คนละเครือข่าย": "Phone on another network",
+  "บันทึกและสร้าง QR": "Save and create QR",
   "มือถือเครื่องนี้": "This phone",
   "ADB ผ่าน Wi-Fi เปิดอยู่": "ADB over Wi-Fi is on",
   "ADB ผ่าน Wi-Fi ยังปิด": "ADB over Wi-Fi is off",

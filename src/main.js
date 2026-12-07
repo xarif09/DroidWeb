@@ -70,12 +70,12 @@ function relayCard() {
   if (LAN_PAGE) return "";
   const c = relayCfg.get();
   const st = S.relay || {};
-  if (!c.url || !c.room) return `<div class="card"><h3>ผ่านอินเทอร์เน็ต (มือถืออยู่คนละเครือข่าย)</h3>
+  if (!c.url || !c.room) return `<div class="card" id="relaycard"><h3>ผ่านอินเทอร์เน็ต (มือถืออยู่คนละเครือข่าย)</h3>
     <p>ต้องมี DroidWeb relay ของคุณเองที่เข้าถึงได้จากอินเทอร์เน็ต (เช่น บน Raspberry Pi) ใส่ที่อยู่และรหัสของ relay หนึ่งครั้ง:</p>
     <div class="row"><input id="rlu" placeholder="ที่อยู่ relay เช่น https://example.ts.net/droidweb" style="flex:2;min-width:220px" value="${esc(c.url || "")}">
-    <input id="rlk" type="password" placeholder="รหัส relay" style="flex:1;min-width:140px" autocomplete="off"><button id="rlsave">บันทึก</button></div>
+    <input id="rlk" type="password" placeholder="รหัส relay" style="flex:1;min-width:140px" autocomplete="off"><button id="rlsave">บันทึกและสร้าง QR</button></div>
     <p class="small muted">ค่าเหล่านี้เก็บในเบราว์เซอร์นี้เท่านั้น ไม่ถูกส่งไปที่อื่นนอกจาก relay ของคุณ</p></div>`;
-  return `<div class="card"><h3>ผ่านอินเทอร์เน็ต (มือถืออยู่คนละเครือข่าย)</h3>
+  return `<div class="card" id="relaycard"><h3>ผ่านอินเทอร์เน็ต (มือถืออยู่คนละเครือข่าย)</h3>
     <p>${st.online ? `<span class="tag ok">มือถือออนไลน์</span> <b data-noi18n>${esc(st.name || "")}</b>` : st.relay ? '<span class="tag warn">มือถือยังไม่ออนไลน์</span>' : '<span class="tag warn">กำลังต่อ relay…</span>'}
     <span class="small muted" data-noi18n>${esc(c.url)}</span></p>
     <div class="row"><button id="rlgo" ${st.online ? "" : "disabled"}>เชื่อมต่อผ่านอินเทอร์เน็ต</button><button id="rlqr" class="ghost">${S.relayQr ? "ซ่อน QR" : "แสดง QR สำหรับมือถือ"}</button><button id="rlreset" class="ghost">ตั้งค่าใหม่</button></div>
@@ -204,10 +204,11 @@ function renderHeader() {
   st.innerHTML = S.dev
     ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
     : `<span class="dot"></span><button id="btn-usb">${icon("usb")}<span>เชื่อมต่อ USB</span></button>
-       <button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">${icon("wifi")}<span>Wi-Fi</span>${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>`;
+       <button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">${icon("wifi")}<span>Wi-Fi</span>${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>${LAN_PAGE ? "" : `<button id="btn-net" class="ghost" title="มือถืออยู่คนละเครือข่าย">${icon("globe")}<span>อินเทอร์เน็ต</span></button>`}`;
   $("#target").innerHTML = S.pkg ? `${icon("android")}<span>เป้าหมาย:</span> <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
   $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb, "usb"); }, e.target));
   $("#btn-wifi")?.addEventListener("click", () => go("wifi"));
+  $("#btn-net")?.addEventListener("click", () => { go("wifi"); window.scrollTo(0, 0); ($("#rlu") || $("#rlgo"))?.focus(); });
   $("#lang").innerHTML = `<button class="${getLang() === "th" ? "on" : ""}" data-l="th">ไทย</button><button class="${getLang() === "en" ? "on" : ""}" data-l="en">EN</button>`;
   $("#lang").querySelectorAll("button").forEach((b) => (b.onclick = () => b.dataset.l !== getLang() && setLang(b.dataset.l)));
   $("#btn-disc")?.addEventListener("click", async () => { await S.dev?.close(); });
@@ -318,7 +319,7 @@ VIEWS.wifi = (el) => {
   for (const p of S.peers) if (!rows.some((d) => d.host === p.ip)) rows.push({ host: p.ip, port: 5555, kind: "peer", os: p.os });
   if (h && !LAN_PAGE && h.lan) { const t = setInterval(pollPeers, 3000); S.stoppers.push(() => clearInterval(t)); if (!S.peers.length) pollPeers(); }
   for (const k of known.list()) if (!rows.some((d) => d.host === k.host && d.port === k.port)) rows.push({ ...k, kind: "offline" });
-  el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>${qrCard()}${relayCard()}
+  el.innerHTML = `<h2>เชื่อมต่อผ่าน Wi-Fi</h2>${relayCard()}${qrCard()}
   ${me ? `<div class="card"><h3>มือถือเครื่องนี้</h3>
     <p>PC “${esc(me.hostname)}” เห็นเครื่องนี้แล้วที่ <code>${esc(me.ip)}</code> ${me.adb ? '<span class="tag ok">ADB ผ่าน Wi-Fi เปิดอยู่</span>' : '<span class="tag warn">ADB ผ่าน Wi-Fi ยังปิด</span>'}</p>
     ${me.adb ? `<p class="small muted">หน้า Wi-Fi บน PC จะเชื่อมต่อเครื่องนี้ให้เอง (กด “อนุญาต” บนมือถือเมื่อมีหน้าต่างถาม) หรือจะควบคุมเครื่องนี้จากหน้านี้เลยก็ได้</p>
