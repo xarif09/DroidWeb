@@ -1,0 +1,131 @@
+// โหมดง่าย: ควบคุมมือถือผ่านแอป DroidWeb Helper โดยตรง (ไม่ใช้ ADB จึงไม่ต้องเปิดตัวเลือกสำหรับนักพัฒนา)
+// แต่ละคำขอ = WebSocket หนึ่งเส้นผ่าน relay: ส่ง JSON {op,...} แล้วรับผลเป็น JSON และ/หรือข้อมูล binary
+// AgentDevice มีหน้าตาเหมือน Device ใน adb.js เพื่อให้หน้าต่าง ๆ ใช้ร่วมกันได้ (sh ทำงานด้วยสิทธิ์ของแอป ไม่ใช่สิทธิ์ adb)
+
+const wsBase = (base) => base.replace(/^http/i, "ws");
+
+export class AgentDevice {
+  constructor(base, room, name) {
+    this.base = base;
+    this.room = room;
+    this.name = name || "Android";
+    this.agent = true;
+    this.serial = "app:" + this.name;
+    let done;
+    // ให้โค้ดเดิมที่อ้าง dev.adb.disconnected / dev.adb.serial ใช้ได้
+    this.adb = { serial: this.serial, disconnected: new Promise((r) => (done = r)), close: async () => done() };
+    this._done = done;
+  }
+
+  /** เปิดคำขอหนึ่งรายการ; คืน { ws, next() } โดย next() ให้ข้อความถัดไป (object จาก JSON หรือ Uint8Array) หรือ null เมื่อปิด */
+  _open(req) {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsBase(this.base) + "/client?room=" + encodeURIComponent(this.room));
+      ws.binaryType = "arraybuffer";
+      const queue = [];
+      let waiter = null, closed = false, opened = false;
+      const wake = () => { if (waiter) { const w = waiter; waiter = null; w(); } };
+      ws.onmessage = (e) => { queue.push(typeof e.data === "string" ? JSON.parse(e.data) : new Uint8Array(e.data)); wake(); };
+      ws.onclose = (e) => {
+        closed = true; wake();
+        if (!opened) reject(new Error(e.code === 4002 ? "มือถือไม่ได้ออนไลน์อยู่ — เปิดแอป DroidWeb Helper บนมือถือ" : "ต่อ relay ไม่ได้"));
+      };
+      ws.onerror = () => {};
+      ws.onopen = () => {
+        opened = true;
+        ws.send(JSON.stringify(req));
+        resolve({
+          ws,
+          async next() {
+            while (!queue.length) { if (closed) return null; await new Promise((r) => (waiter = r)); }
+            return queue.shift();
+          },
+        });
+      };
+    });
+  }
+
+  /** คำขอที่ตอบเป็น JSON ก้อนเดียว */
+  async call(op, args = {}) {
+    const c = await this._open({ op, ...args });
+    try {
+      const m = await c.next();
+      if (!m || m instanceof Uint8Array) throw new Error("มือถือไม่ตอบ");
+      if (!m.ok) throw new Error(explain(m.error));
+      return m;
+    } finally { try { c.ws.close(); } catch {} }
+  }
+
+  /** คำขอที่ตอบเป็นข้อมูล binary หลายก้อน ปิดท้ายด้วย JSON */
+  async _bytes(req, onProgress) {
+    const c = await this._open(req);
+    const parts = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const m = await c.next();
+        if (!m) throw new Error("การเชื่อมต่อหลุดระหว่างรับข้อมูล");
+        if (m instanceof Uint8Array) { parts.push(m); total += m.length; onProgress?.(total); continue; }
+        if (m.ok === false) throw new Error(explain(m.error));
+        if (m.done) break;
+      }
+    } finally { try { c.ws.close(); } catch {} }
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }
+
+  async exec(cmd) { return this._bytes({ op: "sh", cmd }); }
+  async sh(cmd) { return new TextDecoder().decode(await this.exec(cmd + " 2>&1")); }
+  async spawn() { throw new Error("คำสั่งแบบต่อเนื่องต้องใช้โหมดขั้นสูง (ADB)"); }
+  async getProp(k) { return (await this.sh("getprop " + k)).trim(); }
+  async info() { return this.call("info"); }
+  async apps(all) { return (await this.call("apps", { all: !!all })).apps; }
+  async rm(path) { await this.call("rm", { path }); }
+  async mkdir(path) { await this.call("mkdir", { path }); }
+  async pull(path, onProgress) { return this._bytes({ op: "read", path }, onProgress); }
+
+  /** รูปแบบเดียวกับ adb sync: type 4 = โฟลเดอร์, 8 = ไฟล์ */
+  async readdir(path) {
+    const r = await this.call("ls", { path });
+    return r.entries.map((e) => ({ name: e.name, type: e.dir ? 4 : 8, size: e.size, mtime: Math.floor(e.mtime / 1000) }));
+  }
+
+  async push(path, file, onProgress) {
+    const c = await this._open({ op: "write", path });
+    try {
+      const first = await c.next();
+      if (!first || first.ok === false) throw new Error(explain(first?.error));
+      const CHUNK = 256 * 1024;
+      for (let off = 0; off < file.size; off += CHUNK) {
+        c.ws.send(await file.slice(off, off + CHUNK).arrayBuffer());
+        while (c.ws.bufferedAmount > 4 * CHUNK) await new Promise((r) => setTimeout(r, 20)); // รอให้เครือข่ายส่งทัน
+        if (c.ws.readyState !== 1) throw new Error("การเชื่อมต่อหลุดระหว่างส่งไฟล์");
+        onProgress?.(Math.min(off + CHUNK, file.size), file.size);
+      }
+      c.ws.send(JSON.stringify({ end: true }));
+      const r = await c.next();
+      if (!r || !r.ok) throw new Error(explain(r?.error));
+    } finally { try { c.ws.close(); } catch {} }
+  }
+
+  async close() { this._done(); }
+}
+
+function explain(code) {
+  return {
+    need_storage: "มือถือยังไม่ได้อนุญาตให้แอปเข้าถึงไฟล์ — เปิดแอป DroidWeb Helper แล้วกด “อนุญาตการเข้าถึงไฟล์”",
+    not_found: "ไม่พบไฟล์หรือโฟลเดอร์นี้",
+    denied: "Android ไม่อนุญาตให้แอปเข้าถึงตำแหน่งนี้",
+  }[code] || String(code || "มือถือตอบกลับผิดพลาด");
+}
+
+/** ลองถามแอปว่ารองรับโหมดง่ายหรือไม่ (แอปรุ่นเก่าจะปิดการเชื่อมต่อทันที) */
+export async function connectAgent(base, room, name) {
+  const dev = new AgentDevice(base, room, name);
+  const info = await dev.info().catch((e) => { throw new Error(/ไม่ตอบ/.test(e.message) ? "แอปบนมือถือเป็นรุ่นเก่า — อัปเดต DroidWeb Helper ก่อน" : e.message); });
+  dev.name = `${info.manufacturer} ${info.model}`.trim() || dev.name;
+  dev.sysinfo = info;
+  return dev;
+}

@@ -16,12 +16,42 @@ import qrcode from "qrcode-generator";
 import { discoverDevices, findWirelessDebug } from "./discover.js";
 import { findAdb, installAdb, wirelessEnable, PLATFORM_TOOLS_URL } from "./wireless.js";
 
-const VERSION = 7;
+const VERSION = 8;
 // โหมด LAN (npm run lan): เปิดให้อุปกรณ์อื่นในวงเดียวกัน เช่น มือถือ เปิดหน้าเว็บจาก PC เครื่องนี้ได้ โดยต้องใส่รหัส
 const LAN = process.env.DROIDWEB_LAN === "1" || process.argv.includes("--lan");
 const CODE = LAN ? String(crypto.randomInt(100000, 1000000)) : null;
 const isLoopback = (a = "") => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 const PORT = +process.env.PORT || 8765;
+// ---------- relay (ใช้งานผ่านอินเทอร์เน็ต) ----------
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** อ่าน RELAY_URL / RELAY_KEY จากไฟล์ .env ข้าง server.js (ไฟล์นี้ไม่ขึ้น git) */
+function relayEnv() {
+  const out = {};
+  try {
+    for (const line of fs.readFileSync(path.join(HERE, ".env"), "utf8").split(/\r?\n/)) {
+      const m = /^\s*(RELAY_URL|RELAY_KEY)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, "");
+    }
+  } catch {}
+  return out;
+}
+/** คืน { url, room } โดยขอห้องจาก relay ครั้งแรกแล้วจำไว้ (มือถือที่เชื่อมไว้จึงใช้ได้ต่อหลังเปิด helper ใหม่) */
+async function relayRoom(fresh) {
+  const env = relayEnv();
+  if (!env.RELAY_URL || !env.RELAY_KEY) return { configured: false };
+  const url = env.RELAY_URL.replace(/\/+$/, "");
+  const file = path.join(HERE, "tools", "relay-room.json");
+  if (!fresh) {
+    try { const j = JSON.parse(fs.readFileSync(file, "utf8")); if (j.url === url && j.room) return { configured: true, url, room: j.room }; } catch {}
+  }
+  const r = await fetch(url + "/new", { headers: { "x-relay-key": env.RELAY_KEY }, signal: AbortSignal.timeout(8000) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.room) throw new Error(j.error || "relay ตอบ " + r.status);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ url, room: j.room }));
+  return { configured: true, url, room: j.room };
+}
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "dist");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 
@@ -165,6 +195,11 @@ export async function handleApi(req, res) {
         out = { ...out, ip, adb };
       }
       res.writeHead(200, h).end(JSON.stringify(out));
+    } else if (url.pathname === "/api/relay") {
+      // ห้องบน relay สำหรับใช้งานผ่านอินเทอร์เน็ต: PC ขอให้เองจากค่าใน .env ผู้ใช้จึงไม่ต้องกรอกอะไรในหน้าเว็บ
+      if (!isLoopback(req.socket.remoteAddress)) { res.writeHead(403, h).end('{"error":"local only"}'); return true; }
+      const r = await relayRoom(url.searchParams.get("new") === "1");
+      res.writeHead(200, h).end(JSON.stringify(r));
     } else if (url.pathname === "/api/peers") {
       // ให้เฉพาะหน้าที่เปิดบน PC เครื่องนี้เอง
       if (!isLoopback(req.socket.remoteAddress)) { res.writeHead(403, h).end('{"error":"local only"}'); return true; }

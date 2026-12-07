@@ -80,7 +80,7 @@ public class RelayService extends Service {
         String action = intent == null ? ACTION_START : intent.getAction();
         createChannel();
         // ต้องเรียก startForeground ทุกครั้งที่ถูกเริ่มด้วย startForegroundService
-        startForeground(NOTE_ID, note(L.t("กำลังต่อ relay…", "Connecting to relay…")), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        startForeground(NOTE_ID, note(L.t("กำลังเชื่อมต่อ…", "Connecting…")), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         if (ACTION_STOP.equals(action) || !configured(this)) { shutdown(); return START_NOT_STICKY; }
         if (http == null) {
             http = new OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).connectTimeout(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build();
@@ -94,14 +94,14 @@ public class RelayService extends Service {
     // ---------- ช่องควบคุม ----------
     private void connect() {
         if (stopped) return;
-        status(L.t("กำลังต่อ relay…", "Connecting to relay…"));
+        status(L.t("กำลังเชื่อมต่อ…", "Connecting…"));
         String name = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         Uri u = Uri.parse(url(this)).buildUpon().appendPath("device")
                 .appendQueryParameter("room", room(this)).appendQueryParameter("name", name).build();
         control = http.newWebSocket(new Request.Builder().url(u.toString()).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response r) {
                 backoff = 2;
-                status(L.t("ออนไลน์ — PC เชื่อมต่อเครื่องนี้ผ่านอินเทอร์เน็ตได้แล้ว", "Online — the PC can now reach this phone over the internet"));
+                status(L.t("พร้อมใช้งาน — เชื่อมกับ PC แล้ว", "Ready — linked to the PC"));
             }
             @Override public void onMessage(WebSocket ws, String text) {
                 try {
@@ -124,32 +124,53 @@ public class RelayService extends Service {
             control = null;
             if (stopped) return;
             if (giveUp) { status(fatal); shutdown(); return; }
-            status(L.t("ต่อ relay ไม่ได้ — จะลองใหม่ใน ", "Cannot reach the relay — retrying in ") + backoff + L.t(" วินาที", " s"));
+            status(L.t("ไม่มีอินเทอร์เน็ตหรือต่อเซิร์ฟเวอร์ไม่ได้ — จะลองใหม่ใน ", "No internet or server unreachable — retrying in ") + backoff + L.t(" วินาที", " s"));
             main.postDelayed(this::connect, backoff * 1000L);
             backoff = Math.min(backoff * 2, 60);
         });
     }
 
-    // ---------- หนึ่งการเชื่อมต่อ ADB ----------
+    // ---------- หนึ่งคำขอจาก PC ----------
+    // ข้อความแรกเป็นตัวบอกโหมด: ข้อความ JSON = โหมดง่าย (แอปตอบเอง), ข้อมูล binary = โหมดขั้นสูง (ส่งต่อให้ adbd ของเครื่องนี้)
     private void bridge(WebSocket ctl, String conn) {
-        final Socket tcp = new Socket();
-        try {
-            tcp.connect(new InetSocketAddress("127.0.0.1", PairService.TCP_PORT), 3000);
-            tcp.setTcpNoDelay(true);
-        } catch (Exception e) {
-            try { tcp.close(); } catch (Exception ignored) {}
-            try { ctl.send(new JSONObject().put("type", "error").put("conn", conn).put("message", "adb_closed").toString()); } catch (Exception ignored) {}
-            status(L.t("PC ขอเชื่อมต่อ แต่ ADB ผ่าน Wi-Fi ยังปิดอยู่ — กด “เปิด ADB ผ่าน Wi-Fi” ก่อน", "The PC asked to connect but ADB over Wi-Fi is off — press “Enable ADB over Wi-Fi” first"));
-            return;
-        }
         Uri u = Uri.parse(url(this)).buildUpon().appendPath("data")
                 .appendQueryParameter("room", room(this)).appendQueryParameter("conn", conn).build();
         http.newWebSocket(new Request.Builder().url(u.toString()).build(), new WebSocketListener() {
-            @Override public void onOpen(WebSocket ws, Response r) {
+            private Agent agent;
+            private Socket tcp;
+            private OutputStream tcpOut;
+
+            @Override public void onMessage(WebSocket ws, String text) {
+                if (tcp != null) return;
+                if (agent == null) { final Agent a = agent = new Agent(RelayService.this, ws); pumps.execute(() -> a.start(text)); }
+                else agent.onText(text);
+            }
+
+            @Override public void onMessage(WebSocket ws, ByteString bytes) {
+                if (agent != null) { agent.onBytes(bytes); return; }
+                try {
+                    if (tcp == null) openAdb(ws);
+                    tcpOut.write(bytes.toByteArray());
+                    tcpOut.flush();
+                } catch (Exception e) { ws.close(4001, "adb_closed"); end(); }
+            }
+
+            private void openAdb(WebSocket ws) throws Exception {
+                Socket s = new Socket();
+                try {
+                    s.connect(new InetSocketAddress("127.0.0.1", PairService.TCP_PORT), 3000);
+                } catch (Exception e) {
+                    closeQuietly(s);
+                    status(L.t("PC ขอใช้โหมดขั้นสูง แต่ ADB ผ่าน Wi-Fi ยังปิดอยู่", "The PC asked for advanced mode but ADB over Wi-Fi is off"));
+                    throw e;
+                }
+                s.setTcpNoDelay(true);
+                tcp = s;
+                tcpOut = s.getOutputStream();
                 // adbd -> PC
                 pumps.execute(() -> {
                     byte[] buf = new byte[64 * 1024];
-                    try (InputStream in = tcp.getInputStream()) {
+                    try (InputStream in = s.getInputStream()) {
                         int n;
                         while ((n = in.read(buf)) > 0) {
                             while (ws.queueSize() > 4 * 1024 * 1024) Thread.sleep(10); // รอให้เครือข่ายส่งทัน
@@ -157,17 +178,18 @@ public class RelayService extends Service {
                         }
                     } catch (Exception ignored) {}
                     ws.close(1000, null);
-                    closeQuietly(tcp);
+                    closeQuietly(s);
                 });
             }
-            // PC -> adbd
-            @Override public void onMessage(WebSocket ws, ByteString bytes) {
-                try { OutputStream out = tcp.getOutputStream(); out.write(bytes.toByteArray()); out.flush(); }
-                catch (Exception e) { ws.close(1000, null); closeQuietly(tcp); }
+
+            private void end() {
+                if (tcp != null) closeQuietly(tcp);
+                if (agent != null) agent.close();
             }
-            @Override public void onClosing(WebSocket ws, int code, String reason) { ws.close(1000, null); closeQuietly(tcp); }
-            @Override public void onClosed(WebSocket ws, int code, String reason) { closeQuietly(tcp); }
-            @Override public void onFailure(WebSocket ws, Throwable t, Response r) { closeQuietly(tcp); }
+
+            @Override public void onClosing(WebSocket ws, int code, String reason) { ws.close(1000, null); end(); }
+            @Override public void onClosed(WebSocket ws, int code, String reason) { end(); }
+            @Override public void onFailure(WebSocket ws, Throwable t, Response r) { end(); }
         });
     }
 
@@ -216,7 +238,7 @@ public class RelayService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, RelayService.class).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-                .setContentTitle(L.t("DroidWeb ผ่านอินเทอร์เน็ต", "DroidWeb over the internet"))
+                .setContentTitle("DroidWeb Helper")
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true)

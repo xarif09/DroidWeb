@@ -147,6 +147,7 @@ export const helperHello = () => helperGet("/api/hello", 4000);
 /** (หน้าบน PC) รายชื่อเครื่องที่สแกน QR/เปิดลิงก์ LAN เข้ามา */
 export const helperPeers = () => helperGet("/api/peers", 6000);
 /** จับคู่แบบไร้สาย (Wireless debugging): สถานะ, ติดตั้ง adb, จับคู่แล้วเปิดพอร์ต 5555 */
+export const helperRelay = (fresh) => helperGet("/api/relay" + (fresh ? "?new=1" : ""), 10000);
 export const wdStatus = () => helperGet("/api/wd/status", 8000);
 export const wdInstall = () => helperGet("/api/wd/install", 180000);
 export const wdPair = ({ host, pairPort, code, connectPort }) =>
