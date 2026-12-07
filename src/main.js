@@ -107,7 +107,7 @@ function bindRelay() {
   const stop = relayWatch(c.url, c.room, (st) => {
     const prev = JSON.stringify(S.relay || {});
     S.relay = { ...(S.relay || {}), ...st };
-    if (JSON.stringify(S.relay) !== prev && S.view === "wifi" && !document.activeElement?.matches?.("#view input")) go("wifi");
+    if (JSON.stringify(S.relay) !== prev && S.view === "wifi") go("wifi");
   });
   S.stoppers.push(stop);
 }
@@ -181,14 +181,21 @@ const BOTTOM = [["wifi", "Wi-Fi", "wifi"], ["overview", "เครื่อง",
 const setDrawer = (open) => { $("#sidebar").classList.toggle("open", open); $("#scrim").classList.toggle("open", open); };
 function go(view) {
   S.stoppers.forEach((f) => f()); S.stoppers = [];
+  const same = S.view === view && !!$("#view").firstChild;
   S.view = view;
   if (view !== "join" && location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
   renderNav();
   const el = $("#view");
+  // วาดหน้าเดิมซ้ำ (เช่น สถานะเปลี่ยนระหว่างสแกน): เก็บสิ่งที่ผู้ใช้พิมพ์ค้างไว้ ตำแหน่งเลื่อน และช่องที่กำลังพิมพ์
+  const keep = same ? { y: window.scrollY, focus: document.activeElement?.id, vals: [...el.querySelectorAll("input[id], textarea[id]")].map((i) => [i.id, i.type === "checkbox" ? i.checked : i.value, i.type]) } : null;
   el.innerHTML = "";
   (VIEWS[view] || VIEWS.overview)(el);
   setDrawer(false);
-  window.scrollTo(0, 0);
+  if (keep) {
+    for (const [id, v, type] of keep.vals) { const i = document.getElementById(id); if (i && type !== "checkbox" && v && !i.value) i.value = v; }
+    if (keep.focus) document.getElementById(keep.focus)?.focus();
+    window.scrollTo(0, keep.y);
+  } else window.scrollTo(0, 0);
 }
 document.addEventListener("click", (e) => {
   const a = e.target.closest("[data-go]");
