@@ -9,7 +9,7 @@
 //
 // เส้นทาง (ดูเฉพาะส่วนท้ายของ path จึงวางหลัง prefix ใดก็ได้ เช่น /droidweb/...):
 //   GET  .../health                 ตรวจว่า relay ทำงาน
-//   GET  .../new?key=K              ออก token ของห้องใหม่ (ต้องมี RELAY_KEY)
+//   GET  .../new                    ออก token ของห้องใหม่ (ส่ง RELAY_KEY ใน header X-Relay-Key)
 //   WS   .../watch?room=T           เบราว์เซอร์: รับสถานะว่ามือถือออนไลน์หรือไม่ (ข้อความ JSON)
 //   WS   .../device?room=T&name=N   มือถือ: ช่องควบคุม รับคำสั่ง {type:"open",conn}
 //   WS   .../client?room=T          เบราว์เซอร์: ช่องข้อมูล ADB หนึ่งการเชื่อมต่อ
@@ -18,7 +18,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { WebSocketServer } from "ws";
 
-const VERSION = 1;
+const VERSION = 2;
 const KEY = process.env.RELAY_KEY || "";
 const HOST = process.env.RELAY_HOST || "127.0.0.1";
 const PORT = +(process.env.RELAY_PORT || 8770);
@@ -48,7 +48,13 @@ const safeEq = (x, y) => { const a = Buffer.from(String(x)), b = Buffer.from(Str
 
 // ---------- กันเดารหัส ----------
 const fails = new Map(); // ip -> [เวลา]
-const ipOf = (req) => String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+// เชื่อ X-Forwarded-For เฉพาะเมื่อคำขอมาจาก proxy บนเครื่องเดียวกัน และใช้ค่าท้ายสุด (ค่าที่ proxy เติมเอง ผู้เรียกปลอมไม่ได้)
+const ipOf = (req) => {
+  const peer = String(req.socket.remoteAddress || "");
+  const local = peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return local && xff.length ? xff[xff.length - 1] : peer;
+};
 function locked(ip) {
   const now = Date.now();
   const list = (fails.get(ip) || []).filter((t) => now - t < 5 * 60000);
@@ -108,7 +114,7 @@ const server = http.createServer((req, res) => {
   if (what === "new") {
     const ip = ipOf(req);
     if (locked(ip)) { res.writeHead(429, cors).end(JSON.stringify({ error: "ลองผิดหลายครั้งเกินไป รอ 5 นาที" })); return; }
-    if (!safeEq(url.searchParams.get("key") || "", KEY)) { fail(ip); res.writeHead(401, cors).end(JSON.stringify({ error: "รหัส relay ไม่ถูกต้อง" })); return; }
+    if (!safeEq(req.headers["x-relay-key"] || url.searchParams.get("key") || "", KEY)) { fail(ip); res.writeHead(401, cors).end(JSON.stringify({ error: "รหัส relay ไม่ถูกต้อง" })); return; }
     res.writeHead(200, cors).end(JSON.stringify({ room: newToken() }));
     return;
   }

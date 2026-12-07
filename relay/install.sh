@@ -15,7 +15,7 @@ id droidweb-relay >/dev/null 2>&1 || useradd --system --no-create-home --shell /
 install -d -o root -g root -m 755 "$DEST"
 install -m 644 "$SRC/server.js" "$SRC/package.json" "$DEST/"
 [ -f "$SRC/package-lock.json" ] && install -m 644 "$SRC/package-lock.json" "$DEST/"
-(cd "$DEST" && npm install --omit=dev --no-audit --no-fund --silent)
+if [ -f "$DEST/package-lock.json" ]; then (cd "$DEST" && npm ci --omit=dev --no-audit --no-fund --silent); else (cd "$DEST" && npm install --omit=dev --no-audit --no-fund --silent); fi
 
 if [ ! -f "$ENVF" ]; then
   umask 077

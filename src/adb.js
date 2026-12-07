@@ -192,7 +192,7 @@ export async function relayHealth(base) {
 }
 /** ขอห้องใหม่จาก relay (ต้องใช้รหัส relay) */
 export async function relayNewRoom(base, key) {
-  const r = await fetch(base + "/new?key=" + encodeURIComponent(key), { signal: AbortSignal.timeout(8000), cache: "no-store" });
+  const r = await fetch(base + "/new", { headers: { "x-relay-key": key }, signal: AbortSignal.timeout(8000), cache: "no-store" });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.room) throw new Error(j.error || "relay ตอบ " + r.status);
   return j.room;
