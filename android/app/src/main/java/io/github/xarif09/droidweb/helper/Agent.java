@@ -4,8 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
@@ -23,7 +21,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.List;
 
 import okhttp3.WebSocket;
 import okio.ByteString;
@@ -49,7 +46,8 @@ final class Agent {
             switch (op) {
                 case "info": reply(info()); finish(); break;
                 case "ls": reply(ls(req.getString("path"))); finish(); break;
-                case "apps": reply(apps(req.optBoolean("all"))); finish(); break;
+                case "apps": reply(AppList.list(ctx, req.optBoolean("all"))); finish(); break;
+                case "icons": reply(AppList.icons(ctx, req.optBoolean("all"))); finish(); break;
                 case "apkpaths": reply(apkPaths(req.getString("pkg"))); finish(); break;
                 case "rm": reply(rm(new File(req.getString("path")))); finish(); break;
                 case "mkdir": reply(new File(req.getString("path")).mkdirs() || new File(req.getString("path")).isDirectory() ? ok() : fail(why(new File(req.getString("path"))))); finish(); break;
@@ -252,22 +250,6 @@ final class Agent {
     }
 
     // ---------- แอป ----------
-    private JSONObject apps(boolean all) throws Exception {
-        PackageManager pm = ctx.getPackageManager();
-        List<ApplicationInfo> list = pm.getInstalledApplications(0);
-        JSONArray arr = new JSONArray();
-        for (ApplicationInfo a : list) {
-            boolean system = (a.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-            if (system && !all) continue;
-            JSONObject o = new JSONObject().put("pkg", a.packageName).put("path", a.sourceDir).put("system", system);
-            try { o.put("label", String.valueOf(pm.getApplicationLabel(a))); } catch (Throwable ignored) {}
-            try { PackageInfo pi = pm.getPackageInfo(a.packageName, 0); o.put("version", pi.versionName == null ? "" : pi.versionName); } catch (Throwable ignored) {}
-            try { o.put("size", new File(a.sourceDir).length()); } catch (Throwable ignored) {}
-            arr.put(o);
-        }
-        return ok().put("apps", arr);
-    }
-
     private JSONObject apkPaths(String pkg) throws Exception {
         ApplicationInfo a = ctx.getPackageManager().getApplicationInfo(pkg, 0);
         JSONArray arr = new JSONArray().put(a.sourceDir);

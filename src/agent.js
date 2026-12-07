@@ -94,6 +94,7 @@ export class AgentDevice {
   /** แตะ/ปัด/ปุ่ม: {t:"tap"|"long"|"swipe"|"key", x, y, x2, y2, ms, k} พิกัดเป็นพิกเซลจริงของจอมือถือ */
   async input(a) { return this.call("input", a); }
   async apps(all) { return (await this.call("apps", { all: !!all })).apps; }
+  async icons(all) { return (await this.call("icons", { all: !!all })).icons; }
   async rm(path) { await this.call("rm", { path }); }
   async mkdir(path) { await this.call("mkdir", { path }); }
   async pull(path, onProgress) { return this._bytes({ op: "read", path }, onProgress); }

@@ -709,7 +709,7 @@ VIEWS.files = (el) => {
   <div class="fm-sel" id="sel" hidden><span id="selN"></span><button class="ghost sm" id="sDl">${icon("download")}ดาวน์โหลด</button><button class="ghost sm danger" id="sRm">${icon("del")}ลบ</button><button class="ghost sm" id="sClr">${icon("close")}ยกเลิก</button></div>
   <div id="prog" class="fm-prog" hidden><div class="fm-bar-fill" id="progBar"></div><span id="progTxt"></span></div>
   <div class="fm-grid" id="ls"></div>
-  <p class="muted small">ลากไฟล์จาก PC มาวางตรงไหนก็ได้ในหน้านี้เพื่ออัปโหลด · ดับเบิลคลิกเพื่อเปิดโฟลเดอร์หรือดาวน์โหลดไฟล์ · คลิกขวาเพื่อดูเมนู · Ctrl/Shift+คลิกเพื่อเลือกหลายรายการ</p>
+  <p class="muted small fm-hint">ลากไฟล์มาวางเพื่ออัปโหลด · ดับเบิลคลิกเพื่อเปิด · คลิกขวาเพื่อดูเมนู</p>
   <div class="fm-drop" id="drop">${icon("upload")}<div>วางไฟล์เพื่ออัปโหลดเข้า <b id="dropTo"></b></div></div>
   <div class="ctx" id="ctx" hidden></div></div>`;
   const TYPES = [
@@ -757,7 +757,7 @@ VIEWS.files = (el) => {
       const [ic, cls] = kind(x);
       return `<div class="tile ${cls}" data-n="${esc(x.name)}" tabindex="0" title="${esc(x.name)}">
         <div class="thumb">${icon(ic, "big")}</div><div class="nm">${esc(x.name)}</div>
-        <div class="meta">${x.dir ? "โฟลเดอร์" : fmtSize(x.size)}</div></div>`;
+        <div class="meta">${x.dir ? "" : fmtSize(x.size)}</div><div class="meta dt">${Number(x.mtime) ? new Date(Number(x.mtime) * 1000).toLocaleString(LOC(), { dateStyle: "short", timeStyle: "short" }) : ""}</div></div>`;
     }).join("") || `<div class="empty">${icon("folder", "big")}<div>โฟลเดอร์ว่าง หรือไม่มีสิทธิ์อ่าน</div></div>`;
     thumbs(gen);
   };
@@ -832,13 +832,26 @@ VIEWS.files = (el) => {
 };
 
 // ---------- แอป ----------
+const HELPER_APPS = "content://io.github.xarif09.droidweb.helper.apps/";
+/** ถามแอป DroidWeb Helper ผ่าน adb (ถ้าติดตั้งอยู่) — คืน null เมื่อไม่มีแอปหรือเป็นรุ่นเก่า */
+async function helperQuery(what, all) {
+  try { const o = JSON.parse(await S.dev.sh(`content read --uri '${HELPER_APPS}${what}?all=${all ? 1 : 0}'`)); return o.ok ? o : null; } catch { return null; }
+}
 async function listPackages(all) {
-  if (S.dev.agent) return (await S.dev.apps(all)).map((a) => ({ pkg: a.pkg, path: a.path, label: a.label, version: a.version, size: a.size })).sort((a, b) => (a.label || a.pkg).localeCompare(b.label || b.pkg));
+  const byName = (a, b) => (a.label || a.pkg).localeCompare(b.label || b.pkg, "th");
+  if (S.dev.agent) return (await S.dev.apps(all)).sort(byName);
   const out = await S.dev.sh(`pm list packages -f ${all ? "" : "-3"}`);
-  return out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("package:")).map((l) => {
+  const list = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("package:")).map((l) => {
     const s = l.slice(8), i = s.lastIndexOf("=");
     return { path: s.slice(0, i), pkg: s.slice(i + 1) };
-  }).sort((a, b) => a.pkg.localeCompare(b.pkg));
+  });
+  const extra = new Map(((await helperQuery("list", all))?.apps || []).map((a) => [a.pkg, a]));
+  S.appNames = extra.size > 0;
+  return list.map((p) => ({ ...p, ...(extra.get(p.pkg) || {}) })).sort(byName);
+}
+/** ไอคอนแอป (WebP base64 ต่อ package) — คืน {} เมื่อดึงไม่ได้ */
+async function appIcons(all) {
+  try { return S.dev.agent ? await S.dev.icons(all) : (await helperQuery("icons", all))?.icons || {}; } catch { return {}; }
 }
 
 async function installApks(files, onStatus) {
@@ -869,21 +882,26 @@ async function installApks(files, onStatus) {
 
 VIEWS.apps = (el) => {
   if (needDev(el)) return;
-  el.innerHTML = `<h2>แอป</h2>
-  <div class="row"><input id="flt" placeholder="ค้นหา package" style="flex:1"><label><input type="checkbox" id="all"> รวมแอประบบ</label>
-  <label class="btn">ติดตั้ง APK<input type="file" id="inst" accept=".apk" multiple hidden></label></div>
-  <p class="muted small">เลือกหลายไฟล์พร้อมกันได้สำหรับ split APK (base.apk + split_config.*.apk)</p>
-  <div id="st" class="muted small"></div>
-  <table class="tbl"><thead><tr><th>Package</th><th></th></tr></thead><tbody id="pk"><tr><td>กำลังอ่าน…</td></tr></tbody></table>`;
-  let pkgs = [];
+  el.innerHTML = `<div class="row"><input id="flt" placeholder="ค้นหาแอป" style="flex:1"><label><input type="checkbox" id="all"> รวมแอประบบ</label>
+  <label class="btn" title="เลือกหลายไฟล์พร้อมกันได้สำหรับ split APK">ติดตั้ง APK<input type="file" id="inst" accept=".apk" multiple hidden></label></div>
+  <div id="st" class="muted small"></div><div id="hint" class="muted small"></div>
+  <div class="apps" id="pk"><div class="muted">กำลังอ่าน…</div></div>`;
+  let pkgs = [], icons = {}, gen = 0;
   const render = () => {
     const f = $("#flt").value.toLowerCase();
-    $("#pk").innerHTML = pkgs.filter((p) => p.pkg.toLowerCase().includes(f)).map((p) => `<tr${p.pkg === S.pkg ? ' class="hl"' : ""}><td><b>${esc(p.label || p.pkg)}</b><div class="muted small">${p.label ? esc(p.pkg) + (p.version ? " · " + esc(p.version) : "") + (p.size ? " · " + fmtSize(p.size) : "") : esc(p.path)}</div></td>
-      <td class="right nowrap"><button class="sm" data-a="target" data-p="${esc(p.pkg)}">ตั้งเป็นเป้าหมาย RE</button>
-      ${S.dev.agent ? `<button class="ghost sm" data-a="apk" data-p="${esc(p.pkg)}">ดาวน์โหลด APK</button></td></tr>` : `<button class="ghost sm" data-a="open" data-p="${esc(p.pkg)}">เปิด</button><button class="ghost sm" data-a="stop" data-p="${esc(p.pkg)}">หยุด</button>
-      <button class="ghost sm" data-a="info" data-p="${esc(p.pkg)}">ข้อมูล</button><button class="ghost sm danger" data-a="rm" data-p="${esc(p.pkg)}">ถอน</button></td></tr>`}`).join("");
+    const btn = (a, p, t, cls = "ghost") => `<button class="${cls} sm" data-a="${a}" data-p="${esc(p)}">${t}</button>`;
+    $("#pk").innerHTML = pkgs.filter((p) => (p.pkg + " " + (p.label || "")).toLowerCase().includes(f)).map((p) => `<div class="app${p.pkg === S.pkg ? " hl" : ""}">
+      ${icons[p.pkg] ? `<img class="app-ic" src="data:image/webp;base64,${icons[p.pkg]}" alt="">` : `<div class="app-ic ph" data-noi18n>${esc((p.label || p.pkg.split(".").pop() || "?")[0].toUpperCase())}</div>`}
+      <div class="app-nm"><b data-noi18n>${esc(p.label || p.pkg)}</b><div class="muted small" data-noi18n>${esc(p.pkg)}${p.version ? " · " + esc(p.version) : ""}${p.size ? " · " + fmtSize(p.size) : ""}</div></div>
+      <div class="app-act">${btn("target", p.pkg, "ตั้งเป็นเป้าหมาย RE", "")}${S.dev.agent ? btn("apk", p.pkg, "ดาวน์โหลด APK") : btn("open", p.pkg, "เปิด") + btn("stop", p.pkg, "หยุด") + btn("info", p.pkg, "ข้อมูล") + btn("rm", p.pkg, "ถอน", "ghost danger")}</div></div>`).join("") || `<div class="muted">ไม่พบแอป</div>`;
   };
-  const load = async () => { pkgs = await listPackages($("#all").checked); render(); };
+  const load = async () => {
+    const g = ++gen, all = $("#all").checked;
+    pkgs = await listPackages(all); render();
+    $("#hint").textContent = S.dev.agent || S.appNames ? "" : "ติดตั้งแอป DroidWeb Helper บนมือถือเพื่อแสดงชื่อและรูปแอปเหมือนบนมือถือ";
+    const ic = await appIcons(all);
+    if (g === gen && $("#pk")) { icons = ic; render(); }
+  };
   $("#flt").oninput = render;
   $("#all").onchange = () => guard(load);
   $("#pk").onclick = (e) => {
