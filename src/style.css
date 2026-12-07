@@ -213,3 +213,43 @@ pre.code { background: var(--surface-high); padding: 14px; border-radius: 16px; 
 }
 
 .row > input[placeholder] { min-width: 140px; }
+
+/* ---------- ตัวจัดการไฟล์ ---------- */
+.fm { position: relative; }
+.fm-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.icon-btn { background: transparent; border: 0; width: 40px; height: 40px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--on-surface-variant); cursor: pointer; padding: 0; }
+.icon-btn:hover { background: var(--surface-low); color: var(--on-surface); }
+.btn .ic, button .ic { width: 20px; height: 20px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; }
+.crumbs { flex: 1; min-width: 200px; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; background: var(--surface-low); border-radius: 20px; padding: 6px 14px; }
+.crumbs a { color: var(--on-surface); text-decoration: none; padding: 2px 6px; border-radius: 8px; }
+.crumbs a:hover { background: var(--outline-variant); }
+.ic.sm { width: 16px; height: 16px; opacity: .5; }
+.fm-sel { display: flex; align-items: center; gap: 8px; background: var(--secondary-container); color: var(--on-secondary-container); border-radius: 16px; padding: 6px 12px; margin-bottom: 10px; }
+.fm-sel span { flex: 1; font-weight: 600; }
+.fm-sel button { display: inline-flex; align-items: center; gap: 4px; }
+.fm-prog { position: relative; height: 28px; background: var(--surface-low); border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+.fm-bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--primary-container); transition: width .2s; }
+.fm-prog span { position: relative; line-height: 28px; padding: 0 12px; font-size: 13px; }
+.fm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; min-height: 180px; margin-bottom: 8px; user-select: none; }
+.tile { border-radius: 16px; padding: 10px 8px; text-align: center; cursor: default; outline: none; border: 2px solid transparent; }
+.tile:hover { background: var(--surface-low); }
+.tile.on { background: var(--secondary-container); border-color: var(--primary); }
+.tile .thumb { height: 72px; display: flex; align-items: center; justify-content: center; border-radius: 12px; overflow: hidden; margin-bottom: 6px; }
+.tile .thumb.has { background: #000; }
+.tile .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ic.big { width: 56px; height: 56px; }
+.tile .nm { font-size: 13px; line-height: 1.3; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile .meta { font-size: 11px; color: var(--on-surface-variant); margin-top: 2px; }
+.t-dir .thumb { color: #f4b400; } .t-img .thumb { color: #34a853; } .t-vid .thumb { color: #ea4335; } .t-aud .thumb { color: #a142f4; }
+.t-pdf .thumb { color: #d93025; } .t-apk .thumb { color: #3ddc84; } .t-zip .thumb { color: #8d6e63; } .t-doc .thumb { color: #4285f4; } .t-file .thumb { color: var(--on-surface-variant); }
+.empty { grid-column: 1 / -1; text-align: center; color: var(--on-surface-variant); padding: 40px 0; }
+.empty .ic { margin: 0 auto 8px; opacity: .4; }
+.fm-drop { display: none; position: absolute; inset: 0; z-index: 20; border: 3px dashed var(--primary); border-radius: 24px; background: color-mix(in srgb, var(--primary-container) 85%, transparent); color: var(--on-primary-container); flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 16px; pointer-events: none; }
+.fm-drop.on { display: flex; }
+.fm-drop .ic { width: 64px; height: 64px; }
+.ctx { position: absolute; z-index: 30; min-width: 190px; background: var(--surface, #fff); border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 6px; }
+.ctx button { display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; color: var(--on-surface); border: 0; border-radius: 10px; padding: 9px 12px; text-align: left; cursor: pointer; font: inherit; }
+.ctx button:hover { background: var(--surface-low); }
+.ctx button.danger { color: #d93025; }
+

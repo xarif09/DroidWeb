@@ -192,11 +192,7 @@ function setTarget(pkg) {
 // ---------------- navigation ----------------
 const NAV = [
   ["จัดการมือถือ", [
-    ["wifi", "เชื่อมต่อผ่าน Wi-Fi", "wifi"], ["overview", "ภาพรวมเครื่อง", "mobile"], ["screen", "หน้าจอ & Layout", "screen"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"], ["shell", "Shell", "terminal"],
-  ]],
-  ["RE Workbench", [
-    ["re-start", "1. เริ่มโปรเจกต์", "rocket"], ["re-apk", "2. APK & Manifest", "pkg"], ["re-dex", "3. ค้นในโค้ด (DEX)", "search"],
-    ["re-logcat", "4. Logcat", "logcat"], ["re-data", "5. ข้อมูลแอป ก่อน/หลัง", "diff"], ["re-net", "6. เครือข่าย", "net"], ["re-spec", "7. สเปก & Checklist", "spec"],
+    ["overview", "ภาพรวมเครื่อง", "mobile"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"], ["screen", "หน้าจอ", "screen"], ["wifi", "การเชื่อมต่อ", "wifi"],
   ]],
 ];
 
@@ -632,51 +628,140 @@ VIEWS.screen = (el) => {
 VIEWS.files = (el) => {
   if (needDev(el)) return;
   let cwd = sessionStorage.getItem("droidweb.cwd") || "/sdcard";
-  el.innerHTML = `<h2>ไฟล์</h2>
-  <div class="row"><input id="path" style="flex:1"><button id="up" class="ghost">ขึ้น</button><button id="reload" class="ghost">รีเฟรช</button>
-  <button id="mkdir" class="ghost">โฟลเดอร์ใหม่</button><label class="btn">อัปโหลด<input type="file" id="upl" multiple hidden></label></div>
-  <div id="drop" class="drop">ลากไฟล์มาวางที่นี่เพื่ออัปโหลดเข้าโฟลเดอร์ปัจจุบัน</div>
-  <div id="prog" class="muted small"></div>
-  <table class="tbl"><thead><tr><th>ชื่อ</th><th>ขนาด</th><th>แก้ไขล่าสุด</th><th></th></tr></thead><tbody id="ls"></tbody></table>`;
   const d = S.dev;
-  const load = async () => {
-    $("#path").value = cwd;
-    sessionStorage.setItem("droidweb.cwd", cwd);
-    $("#ls").innerHTML = `<tr><td colspan=4>กำลังอ่าน…</td></tr>`;
-    let ents = await d.readdir(cwd);
-    ents = ents.filter((x) => x.name !== "." && x.name !== "..").sort((a, b) => (b.type === 4) - (a.type === 4) || a.name.localeCompare(b.name));
-    $("#ls").innerHTML = ents.map((x) => {
-      const dir = x.type === 4 || x.type === 10;
-      return `<tr><td>${dir ? `<a href="#" data-dir="${esc(x.name)}">📁 ${esc(x.name)}</a>` : esc(x.name)}</td>
-      <td>${dir ? "" : fmtSize(x.size)}</td><td class="small">${new Date(Number(x.mtime) * 1000).toLocaleString(LOC())}</td>
-      <td class="right">${dir ? "" : `<button class="ghost sm" data-dl="${esc(x.name)}">ดาวน์โหลด</button>`}<button class="ghost sm danger" data-rm="${esc(x.name)}">ลบ</button></td></tr>`;
-    }).join("") || `<tr><td colspan=4 class="muted">โฟลเดอร์ว่าง หรือไม่มีสิทธิ์อ่าน</td></tr>`;
-  };
+  const urls = [];
+  S.stoppers.push(() => urls.forEach((u) => URL.revokeObjectURL(u)));
+  el.innerHTML = `<div class="fm" id="fm">
+  <div class="fm-bar">
+    <button class="icon-btn" id="up" title="ขึ้นหนึ่งระดับ">${icon("up")}</button>
+    <button class="icon-btn" id="home" title="หน้าแรก (ที่เก็บข้อมูลภายใน)">${icon("home")}</button>
+    <div class="crumbs" id="crumbs"></div>
+    <button class="icon-btn" id="reload" title="รีเฟรช">${icon("refresh")}</button>
+    <button class="icon-btn" id="mkdir" title="โฟลเดอร์ใหม่">${icon("newFolder")}</button>
+    <label class="btn" title="อัปโหลดไฟล์จาก PC">${icon("upload")}<span>อัปโหลด</span><input type="file" id="upl" multiple hidden></label>
+  </div>
+  <div class="fm-sel" id="sel" hidden><span id="selN"></span><button class="ghost sm" id="sDl">${icon("download")}ดาวน์โหลด</button><button class="ghost sm danger" id="sRm">${icon("del")}ลบ</button><button class="ghost sm" id="sClr">${icon("close")}ยกเลิก</button></div>
+  <div id="prog" class="fm-prog" hidden><div class="fm-bar-fill" id="progBar"></div><span id="progTxt"></span></div>
+  <div class="fm-grid" id="ls"></div>
+  <p class="muted small">ลากไฟล์จาก PC มาวางตรงไหนก็ได้ในหน้านี้เพื่ออัปโหลด · ดับเบิลคลิกเพื่อเปิดโฟลเดอร์หรือดาวน์โหลดไฟล์ · คลิกขวาเพื่อดูเมนู · Ctrl/Shift+คลิกเพื่อเลือกหลายรายการ</p>
+  <div class="fm-drop" id="drop">${icon("upload")}<div>วางไฟล์เพื่ออัปโหลดเข้า <b id="dropTo"></b></div></div>
+  <div class="ctx" id="ctx" hidden></div></div>`;
+  const TYPES = [
+    [/\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i, "image", "t-img"], [/\.(mp4|mkv|mov|avi|webm|3gp)$/i, "movie", "t-vid"],
+    [/\.(mp3|m4a|aac|wav|flac|ogg|opus|amr)$/i, "music", "t-aud"], [/\.pdf$/i, "pdf", "t-pdf"], [/\.(apk|apks|xapk)$/i, "apk", "t-apk"],
+    [/\.(zip|rar|7z|tar|gz)$/i, "zip", "t-zip"], [/\.(txt|md|json|xml|csv|log|docx?|xlsx?|pptx?)$/i, "doc", "t-doc"],
+  ];
+  const kind = (x) => (x.dir ? ["folder", "t-dir"] : (TYPES.find(([re]) => re.test(x.name)) || [0, "file", "t-file"]).slice(1));
   const join = (n) => (cwd.endsWith("/") ? cwd : cwd + "/") + n;
+  let ents = [], sel = new Set(), last = -1, loadGen = 0;
+  const showSel = () => {
+    $("#ls").querySelectorAll(".tile").forEach((t) => t.classList.toggle("on", sel.has(t.dataset.n)));
+    $("#sel").hidden = !sel.size; $("#selN").textContent = `เลือก ${sel.size} รายการ`;
+  };
+  const prog = (txt, frac) => { $("#prog").hidden = !txt; $("#progTxt").textContent = txt || ""; $("#progBar").style.width = Math.round((frac || 0) * 100) + "%"; };
+  const crumbs = () => {
+    const parts = cwd.split("/").filter(Boolean);
+    $("#crumbs").innerHTML = `<a href="#" data-p="/">/</a>` + parts.map((p, i) => `${icon("chevron", "sm")}<a href="#" data-p="/${esc(parts.slice(0, i + 1).join("/"))}">${esc(p === "sdcard" ? "ที่เก็บข้อมูลภายใน" : p)}</a>`).join("");
+  };
+  const thumbs = async (gen) => {
+    // ภาพตัวอย่าง: ดึงเฉพาะรูปขนาดไม่เกิน 3 MB ทีละรูป สูงสุด 60 รูปต่อโฟลเดอร์
+    const imgs = ents.filter((x) => !x.dir && /\.(jpe?g|png|gif|webp|bmp)$/i.test(x.name) && Number(x.size) <= 3 * 1048576).slice(0, 60);
+    for (const x of imgs) {
+      if (gen !== loadGen || !$("#ls")) return;
+      try {
+        const b = await d.pull(join(x.name));
+        if (gen !== loadGen) return;
+        const u = URL.createObjectURL(new Blob([b])); urls.push(u);
+        const t = $("#ls").querySelector(`.tile[data-n="${CSS.escape(x.name)}"] .thumb`);
+        if (t) { t.innerHTML = `<img src="${u}" alt="">`; t.classList.add("has"); }
+      } catch { /* ข้ามรูปที่อ่านไม่ได้ */ }
+    }
+  };
+  const load = async () => {
+    const gen = ++loadGen;
+    sessionStorage.setItem("droidweb.cwd", cwd);
+    crumbs(); $("#dropTo").textContent = cwd;
+    sel.clear(); showSel();
+    $("#ls").innerHTML = `<div class="muted">กำลังอ่าน…</div>`;
+    const raw = await d.readdir(cwd);
+    if (gen !== loadGen) return;
+    ents = raw.filter((x) => x.name !== "." && x.name !== "..").map((x) => ({ ...x, dir: x.type === 4 || x.type === 10 }))
+      .filter((x) => !x.name.startsWith(".")).sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name, "th"));
+    $("#ls").innerHTML = ents.map((x) => {
+      const [ic, cls] = kind(x);
+      return `<div class="tile ${cls}" data-n="${esc(x.name)}" tabindex="0" title="${esc(x.name)}">
+        <div class="thumb">${icon(ic, "big")}</div><div class="nm">${esc(x.name)}</div>
+        <div class="meta">${x.dir ? "โฟลเดอร์" : fmtSize(x.size)}</div></div>`;
+    }).join("") || `<div class="empty">${icon("folder", "big")}<div>โฟลเดอร์ว่าง หรือไม่มีสิทธิ์อ่าน</div></div>`;
+    thumbs(gen);
+  };
+  const dl = (names) => guard(async () => {
+    for (const n of names) {
+      const x = ents.find((e) => e.name === n); if (!x || x.dir) continue;
+      const b = await d.pull(join(n), (got) => prog(`ดาวน์โหลด ${n} ${fmtSize(got)}`, Number(x.size) ? got / Number(x.size) : 0));
+      download(n, b);
+    }
+    prog("");
+  });
+  const open = (n) => { const x = ents.find((e) => e.name === n); if (!x) return; if (x.dir) { cwd = join(n); guard(load); } else dl([n]); };
+  const rm = (names) => {
+    if (!names.length || !confirm(`ลบ ${names.length === 1 ? names[0] : names.length + " รายการ"} ถาวร? กู้คืนไม่ได้`)) return;
+    guard(async () => { for (const n of names) { if (d.agent) await d.rm(join(n)); else await d.adb.rm(join(n), { recursive: true, force: true }); } toast(`ลบ ${names.length} รายการแล้ว`, "ok"); load(); });
+  };
   const upload = async (files) => {
-    for (const f of files) await d.push(join(f.name), f, (s, t) => ($("#prog").textContent = `อัปโหลด ${f.name} ${Math.round(s * 100 / t)}%`));
-    $("#prog").textContent = "";
-    toast(`อัปโหลด ${files.length} ไฟล์แล้ว`, "ok");
-    load();
+    if (!files.length) return;
+    for (const [i, f] of files.entries()) await d.push(join(f.name), f, (s, t) => prog(`อัปโหลด ${f.name} (${i + 1}/${files.length})`, s / t));
+    prog(""); toast(`อัปโหลด ${files.length} ไฟล์แล้ว`, "ok"); load();
   };
-  $("#ls").onclick = (e) => {
-    const t = e.target;
-    if (t.dataset.dir) { e.preventDefault(); cwd = join(t.dataset.dir); guard(load); }
-    if (t.dataset.dl) guard(async () => {
-      const b = await d.pull(join(t.dataset.dl), (n) => ($("#prog").textContent = `ดาวน์โหลด ${fmtSize(n)}`));
-      $("#prog").textContent = ""; download(t.dataset.dl, b);
-    }, t);
-    if (t.dataset.rm && confirm(`ลบ ${join(t.dataset.rm)} ถาวร? (กู้คืนไม่ได้)`)) guard(async () => { if (d.agent) await d.rm(join(t.dataset.rm)); else await d.adb.rm(join(t.dataset.rm), { recursive: true, force: true }); load(); }, t);
+  const ls = $("#ls");
+  ls.onclick = (e) => {
+    const t = e.target.closest(".tile"); if (!t) { sel.clear(); return showSel(); }
+    const n = t.dataset.n, idx = ents.findIndex((x) => x.name === n);
+    if (e.shiftKey && last >= 0) { const [a, b] = [Math.min(last, idx), Math.max(last, idx)]; ents.slice(a, b + 1).forEach((x) => sel.add(x.name)); }
+    else if (e.ctrlKey || e.metaKey) sel.has(n) ? sel.delete(n) : sel.add(n);
+    else { sel.clear(); sel.add(n); }
+    last = idx; showSel();
   };
+  ls.ondblclick = (e) => { const t = e.target.closest(".tile"); if (t) open(t.dataset.n); };
+  ls.onkeydown = (e) => {
+    const t = e.target.closest(".tile"); if (!t) return;
+    if (e.key === "Enter") open(t.dataset.n);
+    if (e.key === "Delete") rm(sel.size ? [...sel] : [t.dataset.n]);
+  };
+  const ctx = $("#ctx");
+  const hideCtx = () => (ctx.hidden = true);
+  ls.oncontextmenu = (e) => {
+    const t = e.target.closest(".tile"); if (!t) return;
+    e.preventDefault();
+    const n = t.dataset.n; if (!sel.has(n)) { sel.clear(); sel.add(n); showSel(); }
+    const x = ents.find((v) => v.name === n), many = sel.size > 1;
+    ctx.innerHTML = (x.dir && !many ? `<button data-c="open">${icon("folder")}เปิด</button>` : `<button data-c="dl">${icon("download")}ดาวน์โหลด${many ? ` (${sel.size})` : ""}</button>`)
+      + `<button data-c="rm" class="danger">${icon("del")}ลบ${many ? ` (${sel.size})` : ""}</button>`;
+    const r = $("#fm").getBoundingClientRect();
+    ctx.style.left = Math.min(e.clientX - r.left, r.width - 200) + "px"; ctx.style.top = (e.clientY - r.top) + "px"; ctx.hidden = false;
+  };
+  ctx.onclick = (e) => {
+    const b = e.target.closest("[data-c]"); if (!b) return; hideCtx();
+    ({ open: () => open([...sel][0]), dl: () => dl([...sel].filter((n) => !ents.find((x) => x.name === n)?.dir)), rm: () => rm([...sel]) })[b.dataset.c]();
+  };
+  const onDoc = (e) => { if (!e.target.closest("#ctx")) hideCtx(); };
+  document.addEventListener("click", onDoc); S.stoppers.push(() => document.removeEventListener("click", onDoc));
+  $("#crumbs").onclick = (e) => { const a = e.target.closest("[data-p]"); if (!a) return; e.preventDefault(); cwd = a.dataset.p; guard(load); };
   $("#up").onclick = () => { cwd = cwd.replace(/\/[^/]+\/?$/, "") || "/"; guard(load); };
+  $("#home").onclick = () => { cwd = "/sdcard"; guard(load); };
   $("#reload").onclick = () => guard(load);
-  $("#path").onkeydown = (e) => { if (e.key === "Enter") { cwd = e.target.value; guard(load); } };
-  $("#mkdir").onclick = () => { const n = prompt("ชื่อโฟลเดอร์"); if (n) guard(async () => { if (d.agent) await d.mkdir(join(n)); else await d.sh(`mkdir -p ${q(join(n))}`); load(); }); };
+  $("#mkdir").onclick = () => { const n = prompt("ชื่อโฟลเดอร์ใหม่"); if (n) guard(async () => { if (d.agent) await d.mkdir(join(n)); else await d.sh(`mkdir -p ${q(join(n))}`); load(); }); };
   $("#upl").onchange = (e) => guard(() => upload([...e.target.files]));
-  const dr = $("#drop");
-  dr.ondragover = (e) => { e.preventDefault(); dr.classList.add("over"); };
-  dr.ondragleave = () => dr.classList.remove("over");
-  dr.ondrop = (e) => { e.preventDefault(); dr.classList.remove("over"); guard(() => upload([...e.dataTransfer.files])); };
+  $("#sDl").onclick = () => dl([...sel].filter((n) => !ents.find((x) => x.name === n)?.dir));
+  $("#sRm").onclick = () => rm([...sel]);
+  $("#sClr").onclick = () => { sel.clear(); showSel(); };
+  const fm = $("#fm"), drop = $("#drop");
+  let depth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  fm.ondragenter = (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; drop.classList.add("on"); };
+  fm.ondragleave = () => { if (--depth <= 0) { depth = 0; drop.classList.remove("on"); } };
+  fm.ondragover = (e) => { if (hasFiles(e)) e.preventDefault(); };
+  fm.ondrop = (e) => { e.preventDefault(); depth = 0; drop.classList.remove("on"); guard(() => upload([...e.dataTransfer.files])); };
   guard(load);
 };
 

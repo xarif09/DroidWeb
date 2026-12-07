@@ -21,7 +21,27 @@ import touch from "@material-symbols/svg-400/rounded/touch_app.svg?raw";
 import radar from "@material-symbols/svg-400/rounded/radar.svg?raw";
 import android from "@material-symbols/svg-400/rounded/android.svg?raw";
 
-const RAW = { globe, wifi, mobile, screen, folder, apps, terminal, rocket, pkg, search, logcat, diff, net, spec, menu, usb, linkOff, cable, touch, radar, android };
+import image from "@material-symbols/svg-400/rounded/image.svg?raw";
+import movie from "@material-symbols/svg-400/rounded/movie.svg?raw";
+import music from "@material-symbols/svg-400/rounded/music_note.svg?raw";
+import doc from "@material-symbols/svg-400/rounded/description.svg?raw";
+import zip from "@material-symbols/svg-400/rounded/folder_zip.svg?raw";
+import file from "@material-symbols/svg-400/rounded/draft.svg?raw";
+import pdf from "@material-symbols/svg-400/rounded/picture_as_pdf.svg?raw";
+import apk from "@material-symbols/svg-400/rounded/apk_document.svg?raw";
+import download from "@material-symbols/svg-400/rounded/download.svg?raw";
+import del from "@material-symbols/svg-400/rounded/delete.svg?raw";
+import upload from "@material-symbols/svg-400/rounded/upload.svg?raw";
+import newFolder from "@material-symbols/svg-400/rounded/create_new_folder.svg?raw";
+import up from "@material-symbols/svg-400/rounded/arrow_upward.svg?raw";
+import refresh from "@material-symbols/svg-400/rounded/refresh.svg?raw";
+import home from "@material-symbols/svg-400/rounded/home.svg?raw";
+import chevron from "@material-symbols/svg-400/rounded/chevron_right.svg?raw";
+import close from "@material-symbols/svg-400/rounded/close.svg?raw";
+import openNew from "@material-symbols/svg-400/rounded/open_in_new.svg?raw";
+
+const RAW = { globe, wifi, mobile, screen, folder, apps, terminal, rocket, pkg, search, logcat, diff, net, spec, menu, usb, linkOff, cable, touch, radar, android,
+  image, movie, music, doc, zip, file, pdf, apk, download, del, upload, newFolder, up, refresh, home, chevron, close, openNew };
 
 /** คืน SVG ของไอคอน (สีตามตัวอักษรรอบข้าง ขนาดคุมด้วย CSS .ic) */
 export const icon = (name, cls = "") => (RAW[name] || "").replace("<svg ", `<svg class="ic ${cls}" aria-hidden="true" focusable="false" `);
