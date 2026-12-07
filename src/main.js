@@ -1,5 +1,5 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, helperRelay, selfRelay } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, helperRelay, selfRelay, HERE, personalLink, parseLink } from "./adb.js";
 import { connectAgent } from "./agent.js";
 const HELPER_APK = "https://github.com/xarif09/DroidWeb/releases/download/helper-latest/droidweb-helper.apk";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -78,7 +78,7 @@ function relayCard() {
     <p class="small muted">ค่าเหล่านี้เก็บในเบราว์เซอร์นี้เท่านั้น ไม่ถูกส่งไปที่อื่นนอกจาก relay ของคุณ</p></div>`;
   if (st.online) return `<div class="card" id="relaycard"><h3>เชื่อมมือถือด้วยแอป (ง่ายที่สุด)</h3>
     <p><span class="tag ok">มือถือพร้อมใช้งาน</span> <b data-noi18n>${esc(st.name || "")}</b></p>
-    <div class="row"><button id="rlapp">เชื่อมต่อ</button><button id="rlgo" class="ghost" title="ต้องเปิด ADB ผ่าน Wi-Fi ในแอปก่อน">โหมดขั้นสูง (ADB)</button><button id="rlreset" class="ghost">เปลี่ยนมือถือ</button></div></div>`;
+    <div class="row"><button id="rlapp">เชื่อมต่อ</button><button id="rlgo" class="ghost" title="ต้องเปิด ADB ผ่าน Wi-Fi ในแอปก่อน">โหมดขั้นสูง (ADB)</button><button id="rllink" class="ghost" title="เปิดจากเครื่องอื่นได้โดยไม่ต้องสแกนใหม่">คัดลอกลิงก์ประจำตัว</button><button id="rlreset" class="ghost">เปลี่ยนมือถือ</button></div></div>`;
   return `<div class="card" id="relaycard"><h3>เชื่อมมือถือด้วยแอป (ง่ายที่สุด)</h3>
     <div class="row" style="align-items:flex-start"><div class="qr" data-noi18n>${qrSvg(joinLink(c.url, c.room))}</div>
     <div style="flex:1;min-width:200px"><ol class="steps"><li>สแกน QR นี้ด้วยกล้องมือถือ</li>
@@ -88,6 +88,9 @@ function relayCard() {
     <p class="small muted">ไม่ต้องเปิดตัวเลือกสำหรับนักพัฒนา · มือถือใช้ Wi-Fi หรือเน็ตมือถือที่ไหนก็ได้ · QR นี้คือกุญแจเข้าถึงมือถือเครื่องนั้น อย่าส่งต่อ</p>
     <button id="rlreset" class="ghost sm">สร้าง QR ใหม่</button></div></div></div>`;
 }
+/** หน้านี้เปิดจาก server ของผู้ใช้เอง (relay เสิร์ฟหน้าเว็บ) */
+const SELF = () => relayCfg.get().url === HERE;
+const copyLink = async () => { const c = relayCfg.get(); await navigator.clipboard.writeText(personalLink(c.url, c.room)); toast("คัดลอกลิงก์แล้ว — เปิดลิงก์นี้จากเครื่องไหนก็ใช้มือถือเครื่องนี้ได้ทันที อย่าส่งให้คนอื่น", "ok"); };
 let relayAutoTried = false;
 async function connectApp() {
   const c = relayCfg.get();
@@ -104,6 +107,7 @@ function bindRelay() {
     go(S.view);
   }, e.target);
   if (!c.url || !c.room || !$("#relaycard")) return;
+  if ($("#rllink")) $("#rllink").onclick = () => guard(copyLink);
   if ($("#rlreset")) $("#rlreset").onclick = (e) => {
     if (!confirm(tr("สร้าง QR ใหม่? มือถือที่เชื่อมไว้จะต้องสแกนใหม่"))) return;
     guard(async () => {
@@ -159,6 +163,7 @@ function qrCard() {
 }
 function needDev(el) {
   if (S.dev) return false;
+  if (SELF()) { el.innerHTML = relayCard() + `<p class="muted small" style="text-align:center">นักพัฒนา: ต่อสาย USB แล้วกด “เชื่อมต่อ USB” ที่มุมขวาบนก็ได้</p>`; bindRelay(); return true; }
   el.innerHTML = `${relayCard()}<div class="empty"><div class="empty-ic">${icon("cable")}</div><h3>ยังไม่ได้เชื่อมต่ออุปกรณ์</h3><p>เชื่อมด้วยแอปตามการ์ดด้านบน หรือกด <b>เชื่อมต่อ USB</b> ที่มุมขวาบน (มือถือเปิด USB debugging) หรือไปที่ <a href="#" data-go="wifi">เชื่อมต่อผ่าน Wi-Fi</a></p>
     <p class="small">ใช้ได้กับ Chrome/Edge บน PC และ Chrome บนมือถือ Android (ต่อมือถืออีกเครื่องผ่านสาย OTG)</p></div>`;
   bindRelay();
@@ -238,7 +243,7 @@ function renderHeader() {
   st.innerHTML = S.dev
     ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : S.via === "app" ? "ผ่านแอป" : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
     : `<span class="dot"></span><button id="btn-usb">${icon("usb")}<span>เชื่อมต่อ USB</span></button>
-       <button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">${icon("wifi")}<span>Wi-Fi</span>${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>${LAN_PAGE ? "" : `<button id="btn-net" class="ghost" title="ติดตั้งแอปบนมือถือแล้วกดอนุญาต">${icon("globe")}<span>เชื่อมด้วยแอป</span></button>`}`;
+       ${SELF() ? "" : `<button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">${icon("wifi")}<span>Wi-Fi</span>${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>${LAN_PAGE ? "" : `<button id="btn-net" class="ghost" title="ติดตั้งแอปบนมือถือแล้วกดอนุญาต">${icon("globe")}<span>เชื่อมด้วยแอป</span></button>`}`}`;
   $("#target").innerHTML = S.pkg ? `${icon("android")}<span>เป้าหมาย:</span> <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
   $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb, "usb"); }, e.target));
   $("#btn-wifi")?.addEventListener("click", () => go("wifi"));
@@ -540,6 +545,7 @@ async function overviewApp(el, d) {
     card("พื้นที่เก็บข้อมูล", `ว่าง ${fmtSize(i.storageFree)} จาก ${fmtSize(i.storageTotal)}`),
     card("การเข้าถึงไฟล์", i.storageAccess ? '<span class="tag ok">อนุญาตแล้ว</span>' : '<span class="tag warn">ยังไม่อนุญาต</span>'),
     card("การเชื่อมต่อ", '<span class="tag ok">แอป DroidWeb Helper</span>'),
+    `<div class="stat"><div class="k">ใช้จากเครื่องอื่น</div><div><button class="ghost sm" id="ovlink">คัดลอกลิงก์ประจำตัว</button></div></div>`,
   ].join("") + (i.storageAccess ? "" : `<div class="stat wide"><div class="k">ยังดูไฟล์ไม่ได้</div><div>เปิดแอป DroidWeb Helper บนมือถือ แล้วกด “อนุญาตการเข้าถึงไฟล์”</div></div>`);
 }
 
@@ -1455,9 +1461,12 @@ else if (!webUsbSupported()) $("#warn").innerHTML = `เบราว์เซอ
 initI18n(() => { renderHeader(); go(S.view); });
 window.__dw = { S, go, missing }; // ไว้ตรวจ/ดีบักจาก console
 renderHeader();
+const linked = parseLink(location.hash);
+if (linked) { relayCfg.set({ url: linked.u, room: linked.r }); history.replaceState(null, "", location.pathname + location.search); }
+if (SELF()) renderHeader();
 S.join = parseJoin(location.hash);
 go(S.join ? "join" : location.hash.slice(1) || (LAN_PAGE ? "wifi" : "overview"));
 detectLan({ auto: true });
 // หน้านี้ถูกเปิดจาก server ของผู้ใช้เอง (relay): ออก QR ให้ทันทีโดยไม่ต้องตั้งค่าอะไร
-if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); if (!S.dev) go(S.view); } });
+if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); renderHeader(); if (!S.dev) go(S.view); } });
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });

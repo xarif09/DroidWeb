@@ -224,7 +224,7 @@ export async function connectRelay(base, room, name) {
 /** ลิงก์ที่ให้มือถือสแกน: เปิดหน้าเว็บสาธารณะ แล้วส่งต่อเข้าแอป DroidWeb Helper (ข้อมูลอยู่หลัง # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์ใด) */
 export const PUBLIC_URL = "https://xarif09.github.io/DroidWeb/";
 /** ที่อยู่ของหน้านี้เอง (ไม่รวมชื่อไฟล์) — ใช้เมื่อหน้านี้ถูกเสิร์ฟจาก relay โดยตรง */
-const HERE = new URL(".", location.href).href.replace(/\/+$/, "");
+export const HERE = new URL(".", location.href).href.replace(/\/+$/, "");
 /** หน้านี้ถูกเสิร์ฟจาก relay ที่ออกห้องได้เองหรือไม่: คืน { url, room } หรือ null (ไม่ต้องตั้งค่าอะไรบน PC) */
 export async function selfRelay() {
   if (!/^https?:/.test(HERE)) return null;
@@ -237,6 +237,9 @@ export async function selfRelay() {
 }
 const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const joinLink = (base, room) => (base === HERE ? HERE + "/" : PUBLIC_URL) + "#join=" + b64u(JSON.stringify({ u: base, r: room }));
+/** ลิงก์ประจำตัว: เปิดจากเบราว์เซอร์ไหนก็ได้แล้วใช้มือถือเครื่องเดิมได้ทันที (ลิงก์นี้คือกุญแจ ห้ามส่งต่อ) */
+export const personalLink = (base, room) => (base === HERE ? HERE + "/" : PUBLIC_URL) + "#link=" + b64u(JSON.stringify({ u: base, r: room }));
+export const parseLink = (hash) => parseJoin(String(hash || "").replace(/^#?link=/, "join="));
 export function parseJoin(hash) {
   const m = /^#?join=([A-Za-z0-9_-]+)/.exec(hash || "");
   if (!m) return null;
