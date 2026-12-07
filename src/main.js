@@ -3,11 +3,6 @@ import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatu
 import { connectAgent } from "./agent.js";
 const HELPER_APK = "https://github.com/xarif09/DroidWeb/releases/download/helper-latest/droidweb-helper.apk";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
-import { unzipApk, parseAxml, summarizeManifest, axmlToText, resolveRef, detectFramework, analyzeDex, SEARCH_PRESETS } from "./apk.js";
-import { parseArsc, mergeArsc, stringsXml, elfInfo } from "./res.js";
-import { detectAccess, snapshot, diffSnapshots, lineDiff, isSqlite, isText, diffDb, openDb, dbTables } from "./data.js";
-import { CHECKLIST, getProject, saveProject, addLog, toMarkdown, listProjects } from "./project.js";
-import { zipSync } from "fflate";
 import qrcode from "qrcode-generator";
 import { icon } from "./icons.js";
 import { initI18n, setLang, getLang, tr, missing } from "./i18n.js";
@@ -16,10 +11,6 @@ const LOC = () => (getLang() === "en" ? "en-GB" : "th-TH");
 // ---------------- state ----------------
 const S = {
   dev: null,
-  pkg: localStorage.getItem("droidweb.pkg") || "",
-  project: null,
-  apk: null,        // { files: {name: bytes}, splits: [{name, bytes}], manifest, summary, frameworks, dex }
-  snaps: [],
   view: "overview",
   stoppers: [],     // ฟังก์ชันหยุดงานเบื้องหลังเมื่อเปลี่ยนหน้า
   helper: null,     // ข้อมูล helper บน PC (null = ไม่พบ)
@@ -38,7 +29,6 @@ const known = {
   find: (host, port) => known.list().find((k) => k.host === host && k.port === port),
 };
 const autoWifi = () => localStorage.getItem("droidweb.autowifi") !== "0";
-if (S.pkg) S.project = getProject(S.pkg);
 
 
 // ---------------- helpers ----------------
@@ -177,22 +167,6 @@ function needAdb(el, what) {
     <p>ตอนนี้เชื่อมต่อด้วยแอป ซึ่ง Android ไม่อนุญาตให้แอปทั่วไปทำสิ่งนี้ ใช้ได้เมื่อเชื่อมต่อผ่าน USB หรือเปิด ADB ผ่าน Wi-Fi ในแอป DroidWeb Helper แล้วกด “โหมดขั้นสูง (ADB)” ในหน้า Wi-Fi</p></div>`;
   return true;
 }
-function needPkg(el) {
-  if (S.pkg) return false;
-  el.innerHTML = `<div class="empty"><div class="empty-ic">${icon("touch")}</div><h3>ยังไม่ได้เลือกแอปเป้าหมาย</h3><p>ไปที่ <a href="#" data-go="re-start">1. เริ่มโปรเจกต์</a> หรือหน้า <a href="#" data-go="apps">แอป</a> แล้วกด “ตั้งเป็นเป้าหมาย”</p></div>`;
-  return true;
-}
-function log(kind, text) { if (S.project) addLog(S.project, kind, text); }
-
-function setTarget(pkg) {
-  S.pkg = pkg;
-  S.project = getProject(pkg);
-  saveProject(S.project);
-  localStorage.setItem("droidweb.pkg", pkg);
-  S.apk = null; S.snaps = [];
-  renderHeader();
-  toast("ตั้งเป้าหมาย: " + pkg);
-}
 
 // ---------------- navigation ----------------
 const NAV = [
@@ -244,7 +218,6 @@ function renderHeader() {
     ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : S.via === "app" ? "ผ่านแอป" : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
     : `<span class="dot"></span><button id="btn-usb">${icon("usb")}<span>เชื่อมต่อ USB</span></button>
        ${SELF() ? "" : `<button id="btn-wifi" class="ghost" title="เครื่องในเครือข่ายเดียวกัน">${icon("wifi")}<span>Wi-Fi</span>${S.lan.length ? ` <span class="badge">${S.lan.length}</span>` : ""}</button>${LAN_PAGE ? "" : `<button id="btn-net" class="ghost" title="ติดตั้งแอปบนมือถือแล้วกดอนุญาต">${icon("globe")}<span>เชื่อมด้วยแอป</span></button>`}`}`;
-  $("#target").innerHTML = S.pkg ? `${icon("android")}<span>เป้าหมาย:</span> <code>${esc(S.pkg)}</code>` : `<span class="muted">ยังไม่เลือกแอปเป้าหมาย</span>`;
   $("#btn-usb")?.addEventListener("click", (e) => guard(async () => { const adb = await connectUsb(); if (adb) await onConnected(adb, "usb"); }, e.target));
   $("#btn-wifi")?.addEventListener("click", () => go("wifi"));
   $("#btn-net")?.addEventListener("click", () => { go("wifi"); window.scrollTo(0, 0); $("#rlu")?.focus(); });
@@ -472,7 +445,6 @@ npm start</pre>
         const r = await wdPair(f);
         showLog(r.log);
         $("#wst").textContent = "จับคู่สำเร็จ กำลังเชื่อมต่อ…";
-        log("จับคู่ไร้สาย", r.host);
         await connectWifi(r.host, r.port);
       } catch (err) { showLog(err.log); $("#wst").textContent = ""; throw err; }
     }, e.target);
@@ -702,7 +674,6 @@ VIEWS.screen = (el) => {
     };
     walk(xml.documentElement, 0);
     renderNodes();
-    log("layout", `dump หน้าจอ ${nodes[0]?.pkg || ""} ได้ ${nodes.length} node`);
   }, e.target);
 };
 
@@ -906,10 +877,10 @@ VIEWS.apps = (el) => {
   const render = () => {
     const f = $("#flt").value.toLowerCase();
     const btn = (a, p, t, cls = "ghost") => `<button class="${cls} sm" data-a="${a}" data-p="${esc(p)}">${t}</button>`;
-    $("#pk").innerHTML = pkgs.filter((p) => (p.pkg + " " + (p.label || "")).toLowerCase().includes(f)).map((p) => `<div class="app${p.pkg === S.pkg ? " hl" : ""}">
+    $("#pk").innerHTML = pkgs.filter((p) => (p.pkg + " " + (p.label || "")).toLowerCase().includes(f)).map((p) => `<div class="app">
       ${icons[p.pkg] ? `<img class="app-ic" src="data:image/webp;base64,${icons[p.pkg]}" alt="">` : `<div class="app-ic ph" data-noi18n>${esc((p.label || p.pkg.split(".").pop() || "?")[0].toUpperCase())}</div>`}
       <div class="app-nm"><b data-noi18n>${esc(p.label || p.pkg)}</b><div class="muted small" data-noi18n>${esc(p.pkg)}${p.version ? " · " + esc(p.version) : ""}${p.size ? " · " + fmtSize(p.size) : ""}</div></div>
-      <div class="app-act">${btn("target", p.pkg, "ตั้งเป็นเป้าหมาย RE", "")}${S.dev.agent ? btn("apk", p.pkg, "ดาวน์โหลด APK") : btn("open", p.pkg, "เปิด") + btn("stop", p.pkg, "หยุด") + btn("info", p.pkg, "ข้อมูล") + btn("rm", p.pkg, "ถอน", "ghost danger")}</div></div>`).join("") || `<div class="muted">ไม่พบแอป</div>`;
+      <div class="app-act">${S.dev.agent ? btn("apk", p.pkg, "ดาวน์โหลด APK") : btn("open", p.pkg, "เปิด") + btn("stop", p.pkg, "หยุด") + btn("info", p.pkg, "ข้อมูล") + btn("rm", p.pkg, "ถอน", "ghost danger")}</div></div>`).join("") || `<div class="muted">ไม่พบแอป</div>`;
   };
   const load = async () => {
     const g = ++gen, all = $("#all").checked;
@@ -924,7 +895,6 @@ VIEWS.apps = (el) => {
     const b = e.target.closest("[data-a]"); if (!b) return;
     const p = b.dataset.p, d = S.dev;
     ({
-      target: () => { setTarget(p); render(); },
       apk: () => guard(async () => { const a = pkgs.find((x) => x.pkg === p); download(p + ".apk", await d.pull(a.path, (n) => ($("#st").textContent = `ดาวน์โหลด ${fmtSize(n)}`))); $("#st").textContent = ""; }, b),
       open: () => guard(() => d.sh(`monkey -p ${q(p)} -c android.intent.category.LAUNCHER 1`), b),
       stop: () => guard(() => d.sh(`am force-stop ${q(p)}`), b),
@@ -941,513 +911,6 @@ VIEWS.apps = (el) => {
     $("#st").textContent = ""; toast("ติดตั้งสำเร็จ " + r.trim(), "ok"); e.target.value = ""; load();
   });
   guard(load);
-};
-
-// ---------- Shell ----------
-VIEWS.shell = (el) => {
-  if (needDev(el)) return;
-  el.innerHTML = `<h2>Shell</h2><pre id="out" class="term"></pre>
-  <div class="row"><span class="prompt">$</span><input id="cmd" style="flex:1" placeholder="เช่น pm list packages | grep shop  (Enter เพื่อรัน, ↑ ประวัติ)"><button id="run">รัน</button></div>
-  <div class="row small muted">คำสั่งที่ใช้บ่อย: ${["pm list packages -3", "dumpsys package PKG | grep versionName", "pidof PKG", "dumpsys activity top | head -40", "settings get global http_proxy", "getprop ro.product.cpu.abilist"].map((c) => `<a href="#" data-c="${esc(c)}"><code>${esc(c)}</code></a>`).join(" · ")}</div>`;
-  const hist = JSON.parse(sessionStorage.getItem("droidweb.hist") || "[]");
-  let hi = hist.length;
-  const run = async () => {
-    const c = $("#cmd").value.trim().replaceAll("PKG", S.pkg || "PKG");
-    if (!c) return;
-    hist.push(c); hi = hist.length; sessionStorage.setItem("droidweb.hist", JSON.stringify(hist.slice(-100)));
-    $("#cmd").value = "";
-    const o = $("#out");
-    o.textContent += `$ ${c}\n`;
-    o.textContent += await S.dev.sh(c);
-    o.scrollTop = o.scrollHeight;
-  };
-  $("#run").onclick = () => guard(run);
-  $("#cmd").onkeydown = (e) => {
-    if (e.key === "Enter") guard(run);
-    if (e.key === "ArrowUp" && hi > 0) $("#cmd").value = hist[--hi];
-    if (e.key === "ArrowDown" && hi < hist.length) $("#cmd").value = hist[++hi] || "";
-  };
-  el.querySelectorAll("[data-c]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); $("#cmd").value = a.dataset.c; $("#cmd").focus(); }));
-};
-
-// ================= RE WORKBENCH =================
-const PRINCIPLES = [
-  ["ทำบนเครื่องทดสอบ", "ใช้ emulator หรือมือถือสำรอง ไม่ใช้เครื่องหลักที่มีบัญชีจริง"],
-  ["อ่านก่อนรัน", "ดู manifest และโค้ดก่อน จะรู้ว่าแอปมีหน้าจอ สิทธิ์ และเซิร์ฟเวอร์อะไร"],
-  ["เปลี่ยนทีละอย่าง", "ทำหนึ่งการกระทำ แล้วเทียบ log ไฟล์ และ request"],
-  ["เอาความเข้าใจ", "สรุปเป็นสเปกของเราเอง แล้วเขียนโปรแกรมใหม่ ไม่คัดลอกโค้ด"],
-  ["ไม่หลบระบบป้องกัน", "ไม่ปลดล็อกฟีเจอร์เสียเงิน ไม่ปิด pinning/root detection ของแอปคนอื่น"],
-  ["จดทุกอย่าง", "package เวอร์ชัน สมมติฐาน และผลทดลอง — หน้านี้จดให้อัตโนมัติ"],
-];
-
-VIEWS["re-start"] = (el) => {
-  el.innerHTML = `<h2>1. เริ่มโปรเจกต์</h2>
-  <div class="principles">${PRINCIPLES.map(([t, d], i) => `<div><b>${i + 1}. ${t}</b><span>${d}</span></div>`).join("")}</div>
-  <div class="card"><h3>แอปเป้าหมาย</h3>
-    <div class="row"><input id="pkg" list="pkgs" placeholder="com.example.shop" style="flex:1" value="${esc(S.pkg)}"><datalist id="pkgs"></datalist>
-    <button id="set">ตั้งเป้าหมาย</button></div>
-    <p class="muted small">โปรเจกต์เดิม: ${listProjects().map((p) => `<a href="#" data-p="${esc(p)}"><code>${esc(p)}</code></a>`).join(" ") || "-"}</p>
-  </div><div id="proj"></div>`;
-  if (S.dev) listPackages(false).then((ps) => ($("#pkgs").innerHTML = ps.map((p) => `<option value="${esc(p.pkg)}">`).join(""))).catch(() => {});
-  $("#set").onclick = () => { const v = $("#pkg").value.trim(); if (v) { setTarget(v); go("re-start"); } };
-  el.querySelectorAll("[data-p]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); setTarget(a.dataset.p); go("re-start"); }));
-  if (!S.pkg) return;
-  const p = S.project;
-  $("#proj").innerHTML = `<div class="card"><h3>คำถามที่ต้องการคำตอบ (1–3 ข้อ)</h3>
-    ${p.questions.map((x, i) => `<input class="qq" data-i="${i}" value="${esc(x)}" placeholder="${["เช่น แอปเก็บรายการสินค้าไว้ที่ไหน", "เช่น ปุ่ม Sync ส่งอะไรไปเซิร์ฟเวอร์", "คำถามที่ 3 (ถ้ามี)"][i]}">`).join("")}
-  </div>
-  <div class="card"><h3>ข้อมูลเวอร์ชัน</h3><div class="row"><span>versionName:</span><b id="vn">${esc(p.versionName || "-")}</b>
-    <button id="getv" class="ghost">อ่านจากเครื่อง</button></div></div>
-  <div class="card"><h3>ขั้นตอนถัดไป</h3><ol class="steps">
-    <li><a href="#" data-go="re-apk">ดึง APK และสำรวจ manifest / framework</a></li>
-    <li><a href="#" data-go="re-dex">ค้นโค้ดหา endpoint ชื่อตาราง ข้อความบนจอ</a> แล้วอ่านต่อใน jadx-gui</li>
-    <li><a href="#" data-go="re-logcat">เปิด logcat</a> กดทีละปุ่ม แล้วใส่ marker</li>
-    <li><a href="#" data-go="re-data">snapshot ข้อมูลก่อน/หลัง</a> แล้วเทียบ</li>
-    <li><a href="#" data-go="re-net">บันทึก request ด้วย mitmproxy</a></li>
-    <li><a href="#" data-go="re-spec">เขียนสเปกด้วยคำของเราเอง แล้ว export</a></li></ol></div>`;
-  el.querySelectorAll(".qq").forEach((i) => (i.onchange = () => { p.questions[+i.dataset.i] = i.value; saveProject(p); log("คำถาม", i.value); }));
-  $("#getv").onclick = (e) => { if (needDevToast()) return; guard(async () => {
-    const o = await S.dev.sh(`dumpsys package ${q(S.pkg)} | grep -E "versionName|versionCode" | head -2`);
-    p.versionName = ((o.match(/versionName=(\S+)/) || [])[1] || "") + " (" + ((o.match(/versionCode=(\d+)/) || [])[1] || "?") + ")";
-    saveProject(p); $("#vn").textContent = p.versionName; log("เวอร์ชัน", p.versionName);
-  }, e.target); };
-};
-function needDevToast() { if (!S.dev) { toast("ต้องเชื่อมต่ออุปกรณ์ก่อน", "error"); return true; } return false; }
-
-// ---------- APK ----------
-async function analyzeApk(splits) {
-  const base = splits.find((s) => /base\.apk$/.test(s.name)) || splits[0];
-  const files = unzipApk(base.bytes);
-  const manifest = parseAxml(files["AndroidManifest.xml"]);
-  const summary = summarizeManifest(manifest);
-  const all = { ...files };
-  // resource: ชื่อ resource, strings.xml ทุกภาษา (ภาษาอื่นมักอยู่ใน split_config.<lang>.apk), ไฟล์ layout
-  let res = null;
-  const arsc = (f) => { try { if (f["resources.arsc"]) { const r = parseArsc(f["resources.arsc"]); res = res ? mergeArsc(res, r) : r; } } catch (e) { console.warn("resources.arsc", e); } };
-  arsc(files);
-  for (const s of splits) if (s !== base) { try { const f = unzipApk(s.bytes); arsc(f); for (const [k, v] of Object.entries(f)) if (k.startsWith("lib/") || k.startsWith("assets/") || (k.startsWith("res/") && !all[k])) all[k] = v; } catch {} }
-  // native library: ฟังก์ชัน JNI ที่ export (ไฟล์ชื่อเดียวกันหลาย ABI แสดงตัวเดียว เลือก arm64 ก่อน)
-  const native = new Map();
-  const ABI_ORDER = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"];
-  for (const n of Object.keys(all).filter((n) => /^lib\/[^/]+\/[^/]+\.so$/.test(n)).sort((x, y) => ABI_ORDER.indexOf(x.split("/")[1]) - ABI_ORDER.indexOf(y.split("/")[1]))) {
-    const [, abi, name] = n.split("/");
-    const cur = native.get(name);
-    if (cur) { cur.abis.push(abi); continue; }
-    let info = null; try { info = elfInfo(all[n]); } catch {}
-    native.set(name, { name, path: n, abis: [abi], size: all[n].length, info });
-  }
-  S.apk = { splits, files: all, manifest, summary, frameworks: detectFramework(all), dex: null, res, native: [...native.values()] };
-  await sleep(0);
-  S.apk.dex = analyzeDex(files);
-}
-
-const DANGEROUS = /CAMERA|LOCATION|CONTACTS|SMS|CALL|RECORD_AUDIO|READ_EXTERNAL|WRITE_EXTERNAL|READ_MEDIA|PHONE_STATE|BODY_SENSORS|ACCOUNTS|QUERY_ALL_PACKAGES|SYSTEM_ALERT|ACCESSIBILITY|BLUETOOTH|NEARBY/;
-
-VIEWS["re-apk"] = (el) => {
-  el.innerHTML = `<h2>2. APK & Manifest</h2>
-  <div class="card"><div class="row">
-    <button id="pull" ${S.dev && S.pkg ? "" : "disabled"}>ดึง APK ของ ${esc(S.pkg || "เป้าหมาย")} จากเครื่อง</button>
-    <label class="btn ghost">หรือเปิดไฟล์ APK บน PC<input type="file" id="local" accept=".apk,.apks,.xapk" multiple hidden></label>
-    <span id="st" class="muted small"></span></div>
-    <div id="splits"></div></div>
-  <div id="res"></div>`;
-  const showSplits = () => {
-    if (!S.apk) return;
-    $("#splits").innerHTML = `<table class="tbl"><tbody>${S.apk.splits.map((s, i) => `<tr><td><code>${esc(s.name)}</code></td><td>${fmtSize(s.bytes.length)}</td>
-      <td class="right"><button class="ghost sm" data-dl="${i}">ดาวน์โหลด</button></td></tr>`).join("")}</tbody></table>
-      <button class="ghost sm" id="zipall">ดาวน์โหลดทั้งหมดเป็น .zip</button>`;
-    $("#splits").querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => { const s = S.apk.splits[+b.dataset.dl]; download(s.name, s.bytes); }));
-    $("#zipall").onclick = () => download(`${S.apk.summary.package}-${S.apk.summary.versionName}.zip`, zipSync(Object.fromEntries(S.apk.splits.map((s) => [s.name, [s.bytes, { level: 0 }]]))));
-  };
-  $("#pull").onclick = (e) => guard(async () => {
-    const d = S.dev;
-    const paths = d.agent ? (await d.call("apkpaths", { pkg: S.pkg })).paths : (await d.sh(`pm path ${q(S.pkg)}`)).split("\n").map((l) => l.trim()).filter((l) => l.startsWith("package:")).map((l) => l.slice(8));
-    if (!paths.length) throw new Error("ไม่พบ APK ของ " + S.pkg);
-    const splits = [];
-    for (const p of paths) {
-      const name = p.split("/").pop();
-      splits.push({ name, path: p, bytes: await d.pull(p, (n) => ($("#st").textContent = `ดึง ${name} ${fmtSize(n)}`)) });
-    }
-    $("#st").textContent = "กำลังวิเคราะห์…";
-    await analyzeApk(splits);
-    $("#st").textContent = "";
-    log("APK", `ดึง ${splits.length} ไฟล์: ${splits.map((s) => s.name).join(", ")} · versionName ${S.apk.summary.versionName}`);
-    if (S.project && !S.project.versionName) { S.project.versionName = `${S.apk.summary.versionName} (${S.apk.summary.versionCode})`; saveProject(S.project); }
-    showSplits(); renderRes();
-  }, e.target);
-  $("#local").onchange = (e) => guard(async () => {
-    const splits = [];
-    for (const f of e.target.files) {
-      const b = new Uint8Array(await f.arrayBuffer());
-      if (/\.(apks|xapk)$/i.test(f.name)) { for (const [k, v] of Object.entries(unzipApk(b))) if (k.endsWith(".apk")) splits.push({ name: k.split("/").pop(), bytes: v }); }
-      else splits.push({ name: f.name, bytes: b });
-    }
-    $("#st").textContent = "กำลังวิเคราะห์…";
-    await analyzeApk(splits);
-    $("#st").textContent = "";
-    if (S.apk.summary.package !== S.pkg && confirm(`ตั้ง ${S.apk.summary.package} เป็นเป้าหมาย RE?`)) setTarget(S.apk.summary.package), await analyzeApk(splits);
-    log("APK", `เปิดไฟล์บน PC: ${splits.map((s) => s.name).join(", ")}`);
-    showSplits(); renderRes();
-  });
-  const renderRes = () => {
-    const a = S.apk; if (!a) return;
-    const m = a.summary;
-    const bool = (v) => v === true || v === "true" ? '<span class="tag warn">true</span>' : `<span class="tag">${esc(v ?? "-")}</span>`;
-    const libs = Object.keys(a.files).filter((n) => n.startsWith("lib/") && n.endsWith(".so"));
-    const abis = [...new Set(libs.map((n) => n.split("/")[1]))];
-    const assets = Object.keys(a.files).filter((n) => n.startsWith("assets/"));
-    const r = a.res, names = r?.names;
-    const langs = r ? [...new Set([...r.strings.values()].flatMap((o) => Object.keys(o)))].sort() : [];
-    // ไฟล์ XML ใน res/ ที่ถอดดูได้: layout, menu, xml (เช่น network_security_config) — ชื่อซ้ำหลาย config เอาตัวแรกที่มีไฟล์จริง
-    const xmls = new Map();
-    if (r) for (const t of ["layout", "menu", "xml"]) for (const f of r.files.get(t) || []) { const k = t + "/" + f.name; if (!xmls.has(k) && a.files[f.path]) xmls.set(k, f.path); }
-    const compTable = (list, kind) => list.length ? `<table class="tbl"><thead><tr><th>${kind}</th><th>exported</th><th>intent-filter</th><th></th></tr></thead><tbody>${list.map((c) => `<tr${c.launcher ? ' class="hl"' : ""}>
-      <td><code>${esc(c.name)}</code>${c.launcher ? ' <span class="tag ok">LAUNCHER</span>' : ""}${c.authorities ? `<div class="small muted">${esc(c.authorities)}</div>` : ""}</td>
-      <td>${bool(c.exported)}</td><td class="small">${c.filters.map((f) => esc([...f.actions, ...f.data].map((x) => x.replace("android.intent.action.", "")).join(", "))).join("<br>")}</td>
-      <td>${kind === "activity" && S.dev ? `<button class="ghost sm" data-start="${esc(c.name)}">เปิดหน้านี้</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">ไม่มี</p>`;
-    $("#res").innerHTML = `
-    <div class="grid">
-      <div class="stat"><div class="k">package</div><div class="v"><code>${esc(m.package)}</code></div></div>
-      <div class="stat"><div class="k">version</div><div class="v">${esc(m.versionName)} (${esc(m.versionCode)})</div></div>
-      <div class="stat"><div class="k">SDK</div><div class="v">min ${esc(m.minSdk ?? "-")} · target ${esc(m.targetSdk ?? "-")}</div></div>
-      <div class="stat"><div class="k">debuggable</div><div class="v">${bool(m.app.debuggable)}</div></div>
-      <div class="stat"><div class="k">allowBackup</div><div class="v">${bool(m.app.allowBackup)}</div></div>
-      <div class="stat"><div class="k">networkSecurityConfig</div><div class="v">${esc(resolveRef(m.app.networkSecurityConfig, names) ?? "-")}</div></div>
-    </div>
-    <div class="card"><h3>Framework</h3>${a.frameworks.map((f) => `<p><b>${esc(f.name)}</b> — <span class="muted">${esc(f.where)}</span></p>`).join("")}
-      <p class="small">native ABI: ${abis.map((x) => `<code>${esc(x)}</code>`).join(" ") || "ไม่มี .so"} ${libs.length ? `· ${libs.length} ไฟล์ .so` : ""}</p>
-      ${a.dex ? `<p class="small">DEX: ${a.dex.dexNames.length} ไฟล์ · ${a.dex.classes.length.toLocaleString()} คลาส · ${a.dex.strings.length.toLocaleString()} string ${a.dex.obfuscated > 0.3 ? '· <span class="tag warn">ชื่อคลาสถูก obfuscate มาก</span>' : ""}</p>` : ""}</div>
-    ${a.dex ? `<div class="card"><h3>ไลบรารีที่พบ</h3><div class="chips">${a.dex.libs.map((l) => `<span class="chip">${esc(l)}</span>`).join("") || '<span class="muted">ไม่พบไลบรารีที่รู้จัก</span>'}</div>
-      <details><summary>package ที่มีคลาสมากที่สุด</summary><table class="tbl small">${a.dex.topPackages.map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${v}</td></tr>`).join("")}</table></details></div>` : ""}
-    <div class="card"><h3>สิทธิ์ (${m.permissions.length})</h3><div class="chips">${m.permissions.map((p) => `<span class="chip ${DANGEROUS.test(p) ? "warn" : ""}">${esc(p.replace("android.permission.", ""))}</span>`).join("")}</div></div>
-    <div class="card"><h3>Activity (${m.activities.length})</h3>${compTable(m.activities, "activity")}
-      <p class="muted small">“เปิดหน้านี้” ใช้ <code>am start -n</code> เปิดได้เฉพาะ activity ที่ exported (หรือเมื่อ adbd เป็น root)</p></div>
-    <div class="card"><h3>Service / Receiver / Provider</h3>${compTable(m.services, "service")}${compTable(m.receivers, "receiver")}${compTable(m.providers, "provider")}</div>
-    ${r ? `<div class="card"><h3>strings.xml (${r.strings.size.toLocaleString()})</h3>
-      <div class="row"><input id="sq" placeholder="ค้นชื่อหรือข้อความ" style="flex:1"><select id="sl">${langs.map((l) => `<option value="${esc(l)}">${l ? esc(l) : "ค่าเริ่มต้น"}</option>`).join("")}</select>
-        <button class="ghost sm" id="sdl">ดาวน์โหลด strings.xml</button></div>
-      <p class="muted small">ข้อความบนหน้าจอของแอปอยู่ที่นี่ — เจอชื่อแล้วเอาไปค้นต่อในโค้ด เช่น <code>R.string.btn_sync</code></p>
-      <div class="hits" id="sres"></div></div>
-    <div class="card"><h3>Layout / XML — res/ (${xmls.size})</h3>
-      <div class="row"><input id="lq" placeholder="ค้นชื่อไฟล์" style="flex:1;min-width:120px"><select id="lsel" style="max-width:55%"></select><button class="ghost sm" id="ldl">ดาวน์โหลด</button></div>
-      <pre class="code" id="lxml"></pre></div>` : `<div class="card"><h3>strings.xml / Layout</h3><p class="muted">ไม่พบ resources.arsc ใน APK นี้</p></div>`}
-    <div class="card"><h3>Native library (.so) (${a.native.length})</h3>${a.native.length ? `<div style="overflow-x:auto"><table class="tbl small"><thead><tr><th>ไฟล์</th><th>ABI</th><th>ขนาด</th><th>ฟังก์ชัน export</th><th>ฟังก์ชัน JNI</th></tr></thead><tbody>${a.native.map((n) => `<tr>
-        <td><code>${esc(n.name)}</code></td><td>${n.abis.map(esc).join(", ")}</td><td>${fmtSize(n.size)}</td><td>${n.info ? n.info.exports.toLocaleString() : "-"}</td>
-        <td>${!n.info ? "-" : n.info.stripped ? '<span class="muted">ตาราง symbol ถูกตัดออก</span>' : n.info.jni.length ? `<details><summary>${n.info.jni.length}</summary><div class="mono" data-noi18n>${n.info.jni.map((j) => `<div title="${esc(j.symbol)}">${esc(j.java || j.symbol)}</div>`).join("")}</div></details>` : '<span class="muted">ไม่พบ Java_* — แอปอาจลงทะเบียนด้วย RegisterNatives ใน JNI_OnLoad</span>'}</td></tr>`).join("")}</tbody></table></div>
-      <p class="muted small">ชื่อที่เห็นคือ method ฝั่ง Java ที่เรียกเข้า native — เปิดไฟล์ .so ใน Ghidra แล้วค้นชื่อฟังก์ชันเหล่านี้ต่อ (เลื่อนเมาส์เพื่อดูชื่อ symbol เต็ม)</p>` : '<p class="muted">ไม่มี .so</p>'}</div>
-    <div class="card"><h3>assets/ (${assets.length})</h3><div class="small mono">${assets.slice(0, 200).map(esc).join("<br>") || "-"}</div></div>
-    <details class="card"><summary><b>AndroidManifest.xml (ถอดแล้ว)</b></summary><button class="ghost sm" id="dlm">ดาวน์โหลด</button><pre class="code">${esc(axmlToText(a.manifest, "", names))}</pre></details>`;
-    $("#res").querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => guard(async () => {
-      const r = await S.dev.sh(`am start -n ${q(m.package + "/" + b.dataset.start)}`);
-      toast(r.trim().split("\n").pop()); log("เปิด activity", b.dataset.start + " → " + r.trim().split("\n").pop());
-    }, b)));
-    $("#dlm").onclick = () => download("AndroidManifest.xml", axmlToText(a.manifest, "", names), "text/xml");
-    if (r) {
-      const showStr = () => {
-        const lang = $("#sl").value, k = $("#sq").value.trim().toLowerCase();
-        const rows = [];
-        let total = 0;
-        for (const [name, o] of r.strings) {
-          if (!(lang in o)) continue;
-          const v = resolveRef(o[lang], names);
-          if (k && !name.toLowerCase().includes(k) && !String(v).toLowerCase().includes(k)) continue;
-          if (++total <= 300) rows.push(`<tr><td><code>${esc(name)}</code></td><td>${esc(v)}</td></tr>`);
-        }
-        $("#sres").innerHTML = `<table class="tbl small"><tbody>${rows.join("")}</tbody></table>${total > 300 ? `<p class="muted small" style="padding:6px 10px">… +${(total - 300).toLocaleString()}</p>` : ""}`;
-      };
-      $("#sq").oninput = showStr; $("#sl").onchange = showStr; showStr();
-      $("#sdl").onclick = () => download(`strings${$("#sl").value ? "-" + $("#sl").value : ""}.xml`, stringsXml(r.strings, $("#sl").value), "text/xml");
-      const xmlText = (key) => { try { return axmlToText(parseAxml(a.files[xmls.get(key)]), "", names); } catch (e) { return String(e.message || e); } };
-      const showXml = () => { const key = $("#lsel").value; $("#lxml").textContent = key ? `<!-- ${xmls.get(key)} -->\n` + xmlText(key) : ""; };
-      const fillXml = () => {
-        const k = $("#lq").value.trim().toLowerCase();
-        $("#lsel").innerHTML = [...xmls.keys()].filter((n) => !k || n.toLowerCase().includes(k)).map((n) => `<option>${esc(n)}</option>`).join("");
-        showXml();
-      };
-      $("#lq").oninput = fillXml; $("#lsel").onchange = showXml; fillXml();
-      $("#ldl").onclick = () => { const key = $("#lsel").value; if (key) download(key.replace("/", "-") + ".xml", xmlText(key), "text/xml"); };
-    }
-  };
-  showSplits(); renderRes();
-};
-
-// ---------- DEX search ----------
-VIEWS["re-dex"] = (el) => {
-  if (!S.apk?.dex) { el.innerHTML = `<h2>3. ค้นในโค้ด (DEX)</h2><div class="empty"><p>ดึงหรือเปิด APK ก่อนที่หน้า <a href="#" data-go="re-apk">2. APK & Manifest</a></p></div>`; return; }
-  el.innerHTML = `<h2>3. ค้นในโค้ด (DEX)</h2>
-  <p class="muted">ค้น string ทั้งหมดในไฟล์ DEX (URL, path ของ API, ชื่อตาราง, key ของ SharedPreferences, ข้อความ) แล้วนำคำที่เจอไปค้นต่อใน <b>jadx-gui</b> (Ctrl+Shift+F) เพื่ออ่านโค้ดรอบ ๆ</p>
-  <div class="row"><input id="re" placeholder="regex หรือคำ เช่น /api/ หรือ products" style="flex:1"><select id="scope"><option value="s">string</option><option value="c">ชื่อคลาส</option></select><button id="go">ค้น</button></div>
-  <div class="chips">${SEARCH_PRESETS.map(([n, r]) => `<button class="chip btnchip" data-r="${esc(r)}">${esc(n)}</button>`).join("")}</div>
-  <div id="cnt" class="muted small"></div><div id="hits" class="hits"></div>`;
-  const run = () => {
-    let re;
-    try { re = new RegExp($("#re").value, "i"); } catch { toast("regex ไม่ถูกต้อง", "error"); return; }
-    const src = $("#scope").value === "c" ? S.apk.dex.classes.map((c) => c.replaceAll("/", ".")) : S.apk.dex.strings;
-    const hits = src.filter((s) => s && re.test(s));
-    $("#cnt").textContent = `พบ ${hits.length.toLocaleString()} รายการ${hits.length > 1000 ? " (แสดง 1000 แรก)" : ""}`;
-    $("#hits").innerHTML = hits.slice(0, 1000).map((h) => `<div class="hit" title="คลิกเพื่อคัดลอก">${esc(h.length > 400 ? h.slice(0, 400) + "…" : h)}</div>`).join("");
-    log("ค้น DEX", `/${$("#re").value}/ → ${hits.length} รายการ`);
-  };
-  $("#go").onclick = run;
-  $("#re").onkeydown = (e) => e.key === "Enter" && run();
-  el.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { $("#re").value = b.dataset.r; $("#scope").value = "s"; run(); }));
-  $("#hits").onclick = (e) => { const h = e.target.closest(".hit"); if (h) { navigator.clipboard?.writeText(h.textContent); toast("คัดลอกแล้ว"); } };
-};
-
-// ---------- Logcat ----------
-VIEWS["re-logcat"] = (el) => {
-  if (needAdb(el, "Logcat")) return;
-  el.innerHTML = `<h2>4. Logcat</h2>
-  <div class="row">
-    <select id="scope"><option value="pid">เฉพาะแอปเป้าหมาย (--pid)</option><option value="all">ทั้งหมด</option></select>
-    <button id="start">เริ่ม</button><button id="stop" class="ghost" disabled>หยุด</button>
-    <button id="clr" class="ghost">ล้าง (logcat -c)</button><button id="save" class="ghost">บันทึก .txt</button>
-  </div>
-  <div class="row">
-    <input id="f" placeholder="กรอง (regex) เช่น http|sql|error" style="flex:1">
-    <select id="lv"><option value="V">ทุกระดับ</option><option value="D">D+</option><option value="I">I+</option><option value="W">W+</option><option value="E">E เท่านั้น</option></select>
-  </div>
-  <div class="row"><input id="mk" placeholder="Marker: สิ่งที่กำลังจะกด เช่น “กดปุ่ม Sync”" style="flex:1"><button id="mark">ใส่ Marker</button></div>
-  <div id="st" class="muted small"></div>
-  <div id="log" class="term log"></div>`;
-  const d = S.dev;
-  let proc = null, lines = [], reader = null;
-  const LV = "VDIWEF";
-  const box = $("#log");
-  const pass = (l) => {
-    const f = $("#f").value, lv = $("#lv").value;
-    if (l.mark) return true;
-    const m = l.s.match(/^\S+ \S+\s+\d+\s+\d+ ([VDIWEF]) /);
-    if (m && LV.indexOf(m[1]) < LV.indexOf(lv)) return false;
-    if (f) { try { return new RegExp(f, "i").test(l.s); } catch { return l.s.includes(f); } }
-    return true;
-  };
-  const row = (l) => {
-    const div = document.createElement("div");
-    if (l.mark) { div.className = "mark"; div.textContent = `▶ ${l.s}`; return div; }
-    const m = l.s.match(/^\S+ \S+\s+\d+\s+\d+ ([VDIWEF]) /);
-    div.className = "lv-" + (m ? m[1] : "V");
-    div.textContent = l.s;
-    return div;
-  };
-  const rerender = () => { box.innerHTML = ""; const f = document.createDocumentFragment(); lines.filter(pass).slice(-3000).forEach((l) => f.append(row(l))); box.append(f); box.scrollTop = box.scrollHeight; };
-  $("#f").oninput = rerender; $("#lv").onchange = rerender;
-  const stop = async () => { try { await reader?.cancel(); } catch {} try { await proc?.kill(); } catch {} proc = null; $("#start").disabled = false; $("#stop").disabled = true; };
-  S.stoppers.push(stop);
-  $("#start").onclick = (e) => guard(async () => {
-    let cmd = "logcat -v threadtime";
-    if ($("#scope").value === "pid") {
-      if (!S.pkg) throw new Error("ยังไม่ได้เลือกแอปเป้าหมาย");
-      let pid = (await d.sh(`pidof ${q(S.pkg)}`)).trim().split(/\s+/)[0];
-      if (!pid) { await d.sh(`monkey -p ${q(S.pkg)} -c android.intent.category.LAUNCHER 1`); await sleep(1500); pid = (await d.sh(`pidof ${q(S.pkg)}`)).trim().split(/\s+/)[0]; }
-      if (!pid) throw new Error("แอปไม่ได้ทำงานอยู่ เปิดแอปก่อน");
-      cmd += ` --pid=${pid}`;
-      $("#st").textContent = `PID ${pid} — ถ้าแอปปิด/เปิดใหม่ PID จะเปลี่ยน ให้กดหยุดแล้วเริ่มใหม่`;
-    } else $("#st").textContent = "";
-    proc = await d.spawn(cmd);
-    $("#start").disabled = true; $("#stop").disabled = false;
-    reader = proc.output.pipeThrough(new TextDecoderStream()).getReader();
-    let rest = "";
-    (async () => {
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const parts = (rest + value).split("\n"); rest = parts.pop();
-          const f = document.createDocumentFragment();
-          for (const s of parts) { const l = { s: s.replace(/\r$/, "") }; lines.push(l); if (pass(l)) f.append(row(l)); }
-          if (lines.length > 20000) lines = lines.slice(-15000);
-          const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-          box.append(f);
-          while (box.childElementCount > 3000) box.firstChild.remove();
-          if (atEnd) box.scrollTop = box.scrollHeight;
-        }
-      } catch {}
-      stop();
-    })();
-  }, e.target);
-  $("#stop").onclick = stop;
-  $("#clr").onclick = () => guard(async () => { await d.sh("logcat -c"); lines = []; box.innerHTML = ""; });
-  $("#save").onclick = () => download(`logcat-${S.pkg || "all"}-${Date.now()}.txt`, lines.map((l) => (l.mark ? "▶ " : "") + l.s).join("\n"), "text/plain");
-  $("#mark").onclick = () => {
-    const t = $("#mk").value.trim() || "marker";
-    const l = { s: `${new Date().toLocaleTimeString(LOC())} ${t}`, mark: true };
-    lines.push(l); box.append(row(l)); box.scrollTop = box.scrollHeight;
-    log("logcat marker", t); $("#mk").value = "";
-  };
-};
-
-// ---------- ข้อมูลแอป ----------
-VIEWS["re-data"] = (el) => {
-  if (needAdb(el, "ข้อมูลภายในแอป") || needPkg(el)) return;
-  el.innerHTML = `<h2>5. ข้อมูลแอป ก่อน/หลัง</h2>
-  <div class="card" id="acc">กำลังตรวจสิทธิ์เข้าถึง /data/data/${esc(S.pkg)}…</div>
-  <div class="card"><h3>Snapshot</h3>
-    <div class="row"><input id="lbl" placeholder="ชื่อ snapshot เช่น “ก่อนเพิ่มสินค้า”" style="flex:1">
-    <label><input type="checkbox" id="fs" checked> force-stop ก่อน</label><label><input type="checkbox" id="cache"> รวม cache/</label>
-    <button id="snap" disabled>Snapshot</button></div>
-    <p class="muted small">force-stop ก่อนเพื่อให้ข้อมูลในไฟล์ <code>-wal</code> ถูกเขียนลง <code>.db</code> · ทำทีละการกระทำ: snapshot → กดในแอป 1 อย่าง → snapshot → เทียบ</p>
-    <div id="st" class="muted small"></div><div id="snaps"></div></div>
-  <div class="card"><h3>เทียบ</h3><div class="row"><select id="sa"></select><span>→</span><select id="sb"></select><button id="cmp">เทียบ</button></div><div id="diff"></div></div>
-  <div id="detail"></div>`;
-  const d = S.dev;
-  let mode = null;
-  (async () => {
-    mode = await detectAccess(d, S.pkg).catch(() => null);
-    $("#acc").innerHTML = mode
-      ? `<b>เข้าถึงได้ผ่าน ${mode === "root" ? "adb root" : "run-as (แอป debuggable)"}</b> <span class="tag ok">พร้อม</span>`
-      : `<h3>ยังเข้าถึงข้อมูลแอปไม่ได้</h3><ul><li>Emulator image <b>Google APIs</b>: ไปที่ <a href="#" data-go="overview">ภาพรวมเครื่อง</a> → กด <b>adb root</b> แล้วเชื่อมต่อใหม่</li>
-         <li>แอปของตัวเอง: build แบบ debug (<code>android:debuggable=true</code>) จะใช้ <code>run-as</code> ได้อัตโนมัติ</li>
-         <li>มือถือจริงที่ไม่ root และแอปของคนอื่น: เข้าไม่ได้ตามการออกแบบของ Android ให้ใช้ emulator แทน</li></ul>`;
-    $("#snap").disabled = !mode;
-  })();
-  const renderSnaps = () => {
-    $("#snaps").innerHTML = S.snaps.map((s, i) => `<div class="row small"><b>#${i + 1}</b> ${esc(s.label)} <span class="muted">${new Date(s.time).toLocaleTimeString(LOC())} · ${Object.keys(s.files).length} ไฟล์</span>
-      <button class="ghost sm" data-zip="${i}">ดาวน์โหลด .zip</button></div>`).join("");
-    const opts = S.snaps.map((s, i) => `<option value="${i}">#${i + 1} ${esc(s.label)}</option>`).join("");
-    $("#sa").innerHTML = opts; $("#sb").innerHTML = opts;
-    if (S.snaps.length > 1) { $("#sa").value = S.snaps.length - 2; $("#sb").value = S.snaps.length - 1; }
-    $("#snaps").querySelectorAll("[data-zip]").forEach((b) => (b.onclick = () => {
-      const s = S.snaps[+b.dataset.zip];
-      download(`${S.pkg}-snap${+b.dataset.zip + 1}.zip`, zipSync(Object.fromEntries(Object.entries(s.files).filter(([, f]) => f.bytes).map(([k, f]) => [k, f.bytes]))));
-    }));
-  };
-  renderSnaps();
-  $("#snap").onclick = (e) => guard(async () => {
-    if ($("#fs").checked) { await d.sh(`am force-stop ${q(S.pkg)}`); await sleep(300); }
-    const s = await snapshot(d, S.pkg, mode, { includeCache: $("#cache").checked, onStatus: (t) => ($("#st").textContent = t) });
-    s.label = $("#lbl").value.trim() || `snapshot ${S.snaps.length + 1}`;
-    S.snaps.push(s);
-    $("#st").textContent = ""; $("#lbl").value = "";
-    log("snapshot", `#${S.snaps.length} ${s.label} (${Object.keys(s.files).length} ไฟล์)`);
-    renderSnaps();
-  }, e.target);
-  $("#cmp").onclick = () => guard(async () => {
-    const A = S.snaps[+$("#sa").value], B = S.snaps[+$("#sb").value];
-    if (!A || !B) return;
-    const res = diffSnapshots(A, B);
-    const changed = res.filter((r) => r.status !== "same");
-    $("#diff").innerHTML = `<p class="small">${changed.length} ไฟล์เปลี่ยน · ${res.length - changed.length} เหมือนเดิม</p>
-      <table class="tbl"><tbody>${res.map((r, i) => `<tr class="st-${r.status}"><td><span class="tag ${r.status}">${{ added: "เพิ่ม", removed: "หาย", changed: "เปลี่ยน", same: "เท่าเดิม" }[r.status]}</span></td>
-      <td><a href="#" data-i="${i}">${esc(r.path)}</a></td><td class="small">${r.before ? fmtSize(r.before.size) : "-"} → ${r.after ? fmtSize(r.after.size) : "-"}</td></tr>`).join("")}</tbody></table>`;
-    log("เทียบ snapshot", `${A.label} → ${B.label}: ${changed.map((c) => `${c.status} ${c.path}`).join(", ") || "ไม่มีอะไรเปลี่ยน"}`);
-    $("#diff").querySelectorAll("[data-i]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); guard(() => showFile(res[+a.dataset.i])); }));
-  });
-  const showFile = async (r) => {
-    const a = r.before?.bytes, b = r.after?.bytes, any = b || a;
-    const det = $("#detail");
-    let body = "";
-    if (isSqlite(any)) {
-      const t = await diffDb(a, b);
-      body = t.map((x) => `<div class="dbt"><h4>${esc(x.table)} <span class="muted small">${x.before} → ${x.after} แถว</span>
-        ${x.added.length ? `<span class="tag added">+${x.added.length}</span>` : ""}${x.removed.length ? `<span class="tag removed">−${x.removed.length}</span>` : ""}</h4>
-        <details><summary class="small">schema</summary><pre class="code small">${esc(x.schema)}</pre></details>
-        ${x.added.length + x.removed.length ? `<table class="tbl small"><thead><tr><th></th>${x.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
-        ${x.removed.slice(0, 100).map((rw) => `<tr class="st-removed"><td>−</td>${rw.map((v) => `<td>${esc(cell(v))}</td>`).join("")}</tr>`).join("")}
-        ${x.added.slice(0, 100).map((rw) => `<tr class="st-added"><td>+</td>${rw.map((v) => `<td>${esc(cell(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>` : ""}</div>`).join("");
-      body += `<div class="row"><input id="sqlq" placeholder="SELECT * FROM ... (รันกับไฟล์ฝั่ง “หลัง”)" style="flex:1"><button id="sqlrun">รัน SQL</button></div><div id="sqlout"></div>`;
-    } else if (isText(a || new Uint8Array()) && isText(b || new Uint8Array())) {
-      const dec = new TextDecoder();
-      const ld = lineDiff(a ? dec.decode(a) : "", b ? dec.decode(b) : "");
-      body = `<pre class="code diff">${ld.map((l) => `<span class="d${l.t === "+" ? "add" : l.t === "-" ? "del" : ""}">${esc(l.t + " " + l.s)}</span>`).join("\n")}</pre>`;
-    } else {
-      body = `<p class="muted">ไฟล์ binary ${any ? fmtSize(any.length) : ""} — ดาวน์โหลดไปเปิดด้วยโปรแกรมตามชนิดไฟล์ (Realm, ObjectBox, รูป ฯลฯ)</p>`;
-    }
-    det.innerHTML = `<div class="card"><div class="row"><h3 style="flex:1;margin:0">${esc(r.path)}</h3>
-      ${a ? '<button class="ghost sm" id="dla">ดาวน์โหลด (ก่อน)</button>' : ""}${b ? '<button class="ghost sm" id="dlb">ดาวน์โหลด (หลัง)</button>' : ""}</div>
-      ${/-wal$|-journal$/.test(r.path) ? '<p class="tag warn">ไฟล์ WAL/journal — ข้อมูลจริงยังไม่รวมกับ .db ให้ snapshot แบบ force-stop</p>' : ""}${body}</div>`;
-    const name = r.path.split("/").pop();
-    $("#dla")?.addEventListener("click", () => download("before_" + name, a));
-    $("#dlb")?.addEventListener("click", () => download("after_" + name, b));
-    $("#sqlrun")?.addEventListener("click", () => guard(async () => {
-      const db = await openDb(b || a);
-      try {
-        const out = db.exec($("#sqlq").value);
-        $("#sqlout").innerHTML = out.map((o) => `<table class="tbl small"><thead><tr>${o.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${o.values.slice(0, 500).map((rw) => `<tr>${rw.map((v) => `<td>${esc(cell(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`).join("") || '<p class="muted">ไม่มีผลลัพธ์</p>';
-      } finally { db.close(); }
-    }));
-    det.scrollIntoView({ behavior: "smooth" });
-  };
-};
-const cell = (v) => (v instanceof Uint8Array ? `<blob ${v.length} B>` : v === null ? "NULL" : String(v).length > 200 ? String(v).slice(0, 200) + "…" : v);
-
-// ---------- เครือข่าย ----------
-VIEWS["re-net"] = (el) => {
-  el.innerHTML = `<h2>6. เครือข่าย</h2>
-  <div class="card"><h3>Proxy ของเครื่อง → mitmproxy บน PC</h3>
-    <div class="row"><span>ตอนนี้:</span><code id="cur">-</code><button id="get" class="ghost">อ่านค่า</button></div>
-    <div class="row"><input id="px" value="10.0.2.2:8080" style="width:14em"><button id="set">ตั้ง proxy</button><button id="clr" class="ghost">คืนค่า (ปิด proxy)</button></div>
-    <p class="muted small"><code>10.0.2.2</code> คือ PC เครื่องที่รัน emulator · มือถือจริงใช้ IP ของ PC ในวง Wi-Fi เดียวกัน · บน PC รัน <code>mitmweb --listen-port 8080</code></p></div>
-  <div class="card"><h3>ให้แอปเชื่อ CA ของ mitmproxy (Android 7+)</h3><ul class="small">
-    <li><b>แอปของตัวเอง</b>: ใส่ใน <code>res/xml/network_security_config.xml</code> แล้วอ้างใน manifest<pre class="code">&lt;network-security-config&gt;
-  &lt;debug-overrides&gt;
-    &lt;trust-anchors&gt;&lt;certificates src="user" /&gt;&lt;/trust-anchors&gt;
-  &lt;/debug-overrides&gt;
-&lt;/network-security-config&gt;</pre></li>
-    <li><b>Emulator ที่ adb root ได้</b>: ติดตั้ง CA ของ mitmproxy เป็น system CA ตามคู่มือของ mitmproxy (หัวข้อ “Install system CA on Android emulator”)</li>
-    <li class="warn-li"><b>ถ้าแอปใช้ certificate pinning แล้ว request ไม่ผ่าน</b> แปลว่าผู้พัฒนาตั้งใจกัน → หยุด แล้วอ่าน endpoint จากโค้ด (<a href="#" data-go="re-dex">ค้น DEX</a>) หรือหา API ทางการแทน</li></ul></div>
-  <div class="card"><h3>บันทึก request ทีละการกระทำ</h3>
-    <p class="muted small">ดูใน mitmweb แล้วสรุปด้วยคำของเราเองลงตารางนี้ — จะไปอยู่ในสเปกหน้า 7</p>
-    <div class="row"><select id="m"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
-    <input id="path" placeholder="/api/v1/products" style="flex:1"></div>
-    <div class="row"><input id="hd" placeholder="header ที่จำเป็น เช่น Authorization: Bearer <token>" style="flex:1"></div>
-    <div class="row"><textarea id="bd" placeholder="body (ย่อ)" rows="2" style="flex:1"></textarea><textarea id="rs" placeholder="response (ย่อ)" rows="2" style="flex:1"></textarea></div>
-    <button id="add" ${S.pkg ? "" : "disabled"}>เพิ่มลงสเปก</button></div>`;
-  const get = async () => ($("#cur").textContent = (await S.dev.sh("settings get global http_proxy")).trim());
-  $("#get").onclick = () => !needDevToast() && guard(get);
-  $("#set").onclick = () => !needDevToast() && guard(async () => { await S.dev.sh(`settings put global http_proxy ${q($("#px").value)}`); await get(); log("proxy", "ตั้งเป็น " + $("#px").value); });
-  $("#clr").onclick = () => !needDevToast() && guard(async () => { await S.dev.sh("settings put global http_proxy :0"); await get(); log("proxy", "คืนค่า (ปิด proxy)"); });
-  $("#add").onclick = () => {
-    const r = { method: $("#m").value, path: $("#path").value, headers: $("#hd").value, body: $("#bd").value, response: $("#rs").value };
-    if (!r.path) return;
-    S.project.api.push(r); saveProject(S.project); log("API", `${r.method} ${r.path}`);
-    ["#path", "#bd", "#rs"].forEach((s) => ($(s).value = ""));
-    toast("เพิ่มลงสเปกแล้ว", "ok");
-  };
-  if (S.dev) guard(get);
-};
-
-// ---------- สเปก & Checklist ----------
-VIEWS["re-spec"] = (el) => {
-  if (needPkg(el)) return;
-  const p = S.project;
-  el.innerHTML = `<h2>7. สเปก & Checklist</h2>
-  <div class="row"><button id="exp">Export Markdown</button><button id="copy" class="ghost">คัดลอก Markdown</button></div>
-  <div class="card"><h3>คำถาม</h3><ol>${p.questions.filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("") || '<li class="muted">ยังไม่มี — ใส่ที่หน้า 1</li>'}</ol>
-    <p class="small">versionName ที่อ้างอิง: <b>${esc(p.versionName || "-")}</b></p></div>
-  <div class="card"><h3>Checklist</h3>${CHECKLIST.map(([sec, items], si) => `<h4>${sec}</h4>${items.map((it, ii) => `<label class="chk"><input type="checkbox" data-k="${si}.${ii}" ${p.checks[`${si}.${ii}`] ? "checked" : ""}> ${esc(it)}</label>`).join("")}`).join("")}</div>
-  <div class="card"><h3>สเปก API</h3><table class="tbl small"><thead><tr><th>method</th><th>path</th><th>header</th><th>body</th><th>response</th><th></th></tr></thead><tbody id="api"></tbody></table>
-    <button class="ghost sm" id="addr">เพิ่มแถว</button></div>
-  <div class="card"><h3>โครงสร้างฐานข้อมูล</h3><button class="ghost sm" id="gen" ${S.snaps.length ? "" : "disabled"}>ดึง schema จาก snapshot ล่าสุด</button>
-    <textarea id="db" rows="8">${esc(p.dbSpec)}</textarea></div>
-  <div class="card"><h3>บันทึกทั่วไป / สมมติฐาน</h3><textarea id="nt" rows="6">${esc(p.notes)}</textarea></div>
-  <div class="card"><h3>Timeline (${p.log.length})</h3><div class="timeline">${p.log.slice().reverse().map((e) => `<div><span class="muted small">${new Date(e.t).toLocaleString(LOC())}</span> <b>${esc(e.kind)}</b> ${esc(e.text)}</div>`).join("")}</div>
-    <div class="row"><input id="ln" placeholder="จดผลทดลอง / สมมติฐาน" style="flex:1"><button id="addl" class="ghost">จด</button></div></div>`;
-  el.querySelectorAll("[data-k]").forEach((c) => (c.onchange = () => { p.checks[c.dataset.k] = c.checked; saveProject(p); }));
-  const renderApi = () => {
-    $("#api").innerHTML = p.api.map((r, i) => `<tr>${["method", "path", "headers", "body", "response"].map((k) => `<td><textarea rows="1" data-i="${i}" data-f="${k}">${esc(r[k])}</textarea></td>`).join("")}<td><button class="ghost sm danger" data-del="${i}">ลบ</button></td></tr>`).join("");
-    $("#api").querySelectorAll("textarea").forEach((t) => (t.onchange = () => { p.api[+t.dataset.i][t.dataset.f] = t.value; saveProject(p); }));
-    $("#api").querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => { p.api.splice(+b.dataset.del, 1); saveProject(p); renderApi(); }));
-  };
-  renderApi();
-  $("#addr").onclick = () => { p.api.push({ method: "GET", path: "", headers: "", body: "", response: "" }); saveProject(p); renderApi(); };
-  $("#db").onchange = (e) => { p.dbSpec = e.target.value; saveProject(p); };
-  $("#nt").onchange = (e) => { p.notes = e.target.value; saveProject(p); };
-  $("#addl").onclick = () => { const v = $("#ln").value.trim(); if (v) { log("บันทึก", v); go("re-spec"); } };
-  $("#gen").onclick = () => guard(async () => {
-    const s = S.snaps[S.snaps.length - 1];
-    const parts = [];
-    for (const [path, f] of Object.entries(s.files)) {
-      if (!isSqlite(f.bytes)) continue;
-      const db = await openDb(f.bytes);
-      parts.push(`-- ${path}\n` + dbTables(db).filter((t) => !/^(android_metadata|sqlite_|room_master)/.test(t.name)).map((t) => t.sql + ";").join("\n"));
-      db.close();
-    }
-    p.dbSpec = (p.dbSpec ? p.dbSpec + "\n\n" : "") + parts.join("\n\n");
-    saveProject(p); $("#db").value = p.dbSpec;
-  });
-  $("#exp").onclick = () => download(`RE-${p.pkg}.md`, toMarkdown(p), "text/markdown");
-  $("#copy").onclick = () => { navigator.clipboard?.writeText(toMarkdown(p)); toast("คัดลอกแล้ว"); };
 };
 
 // ---------------- boot ----------------
