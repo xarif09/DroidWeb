@@ -9,6 +9,7 @@
     <!-- โหมดง่าย: จัดการไฟล์และดูรายการแอปด้วยสิทธิ์ของแอปเอง -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
@@ -39,5 +40,6 @@
             android:name=".PairService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <receiver android:name=".Updater" android:exported="false" />
     </application>
 </manifest>

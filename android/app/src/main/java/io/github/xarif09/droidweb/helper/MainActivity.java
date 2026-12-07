@@ -31,6 +31,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Button relayButton;
     private Button filesButton;
     private Button forgetButton;
+    private Button updateButton;
     private boolean asking;
 
     @Override
@@ -44,6 +45,13 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         root.addView(text("DroidWeb Helper", 26, true));
         root.addView(text(L.t("ให้ PC ของคุณจัดการมือถือเครื่องนี้ผ่านหน้าเว็บ DroidWeb: ดูข้อมูลเครื่อง ไฟล์ และแอป",
                 "Lets your PC manage this phone from the DroidWeb web page: device info, files and apps."), 14, false));
+
+        updateButton = button(L.t("มีรุ่นใหม่ — กดเพื่ออัปเดต", "New version available — tap to update"), v -> {
+            updateButton.setEnabled(false);
+            Updater.install(this, (text, done) -> { updateButton.setText(text); if (done) updateButton.setEnabled(true); });
+        });
+        updateButton.setVisibility(View.GONE);
+        root.addView(updateButton);
 
         relayStatus = text("", 17, true);
         root.addView(relayStatus);
@@ -199,6 +207,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         PairService.setListener(this);
         RelayService.setListener(this);
         showRelay();
+        Updater.check(this, v -> updateButton.setVisibility(View.VISIBLE));
         status.setText(PairService.getLastStatus());
         String ip = PairService.wifiIp();
         address.setText(ip == null ? L.t("ยังไม่ได้ต่อ Wi-Fi", "Not connected to Wi-Fi") : L.t("IP ของเครื่องนี้: ", "This phone's IP: ") + ip);
