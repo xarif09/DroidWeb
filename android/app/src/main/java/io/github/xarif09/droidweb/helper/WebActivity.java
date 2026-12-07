@@ -83,6 +83,19 @@ public class WebActivity extends Activity {
         picking = null;
     }
 
+    /** ปุ่มบนแถบหัว: กลับไปหน้าจับคู่/ตั้งค่า (สแกน QR, อนุญาตสิทธิ์, หยุด, เลิกเชื่อม) */
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu menu) {
+        menu.add(0, 1, 0, L.t("จับคู่ / ตั้งค่า", "Pair / settings")).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == 1) { finish(); return true; }
+        return super.onOptionsItemSelected(item);
+    }
+
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
     @Override

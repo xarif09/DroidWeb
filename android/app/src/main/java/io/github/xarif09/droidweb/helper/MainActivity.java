@@ -34,6 +34,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Button forgetButton;
     private Button manageButton;
     private Button updateButton;
+    private Button scanButton;
     private boolean asking;
 
     @Override
@@ -63,6 +64,8 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         root.addView(relayStatus);
         relayHint = text("", 14, false);
         root.addView(relayHint);
+        scanButton = button("", v -> scanQr());
+        root.addView(scanButton);
         manageButton = button(L.t("เปิดหน้าจัดการ", "Open the manager"), v -> WebActivity.open(this));
         root.addView(manageButton);
         filesButton = button(L.t("อนุญาตการเข้าถึงไฟล์", "Allow file access"), v -> openFilesAccess());
@@ -152,6 +155,40 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         offer(d, true);
     }
 
+    /** สแกน QR ที่หน้า DroidWeb บน PC แสดง (ลิงก์ ...#join=... หรือ droidweb://relay?...) ด้วยกล้อง ในตัวแอปเลย */
+    private void scanQr() {
+        try {
+            com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this).startScan()
+                    .addOnSuccessListener(code -> {
+                        Uri d = fromQr(code.getRawValue());
+                        if (d == null) Toast.makeText(this, L.t("QR นี้ไม่ใช่ของ DroidWeb — สแกน QR ที่หน้า DroidWeb บน PC", "Not a DroidWeb QR — scan the one shown on the DroidWeb page on the PC"), Toast.LENGTH_LONG).show();
+                        else offer(d, true);
+                    })
+                    .addOnFailureListener(e -> scanFailed());
+        } catch (Throwable e) { scanFailed(); }
+    }
+
+    private void scanFailed() {
+        Toast.makeText(this, L.t("เปิดตัวสแกนไม่ได้ — ใช้แอปกล้องของมือถือสแกน QR แทนได้", "Could not open the scanner — scan the QR with the phone's camera app instead"), Toast.LENGTH_LONG).show();
+    }
+
+    /** ข้อความใน QR -> droidweb://relay?u=..&r=.. */
+    static Uri fromQr(String raw) {
+        if (raw == null) return null;
+        raw = raw.trim();
+        if (raw.startsWith("droidweb://relay?")) return Uri.parse(raw);
+        int i = raw.indexOf("#join=");
+        if (i < 0) return null;
+        try {
+            String b = raw.substring(i + 6);
+            int end = b.indexOf('&');
+            if (end >= 0) b = b.substring(0, end);
+            org.json.JSONObject j = new org.json.JSONObject(new String(android.util.Base64.decode(b, android.util.Base64.URL_SAFE), java.nio.charset.StandardCharsets.UTF_8));
+            return new Uri.Builder().scheme("droidweb").authority("relay")
+                    .appendQueryParameter("u", j.getString("u")).appendQueryParameter("r", j.getString("r")).build();
+        } catch (Exception e) { return null; }
+    }
+
     private boolean offer(Uri d, boolean complain) {
         if (d == null || !"droidweb".equals(d.getScheme()) || !"relay".equals(d.getHost())) return false;
         final String url = d.getQueryParameter("u"), room = d.getQueryParameter("r");
@@ -209,11 +246,12 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         boolean files = Environment.isExternalStorageManager();
         relayStatus.setText(!cfg ? L.t("ยังไม่ได้เชื่อมกับ PC", "Not linked to a PC yet")
                 : on ? RelayService.getLastStatus() : L.t("หยุดอยู่", "Stopped"));
-        relayHint.setText(!cfg ? L.t("บน PC เปิดหน้า DroidWeb แล้วใช้กล้องของมือถือเครื่องนี้สแกน QR ที่แสดงบนจอ",
-                "On the PC open DroidWeb, then scan the QR shown there with this phone's camera")
+        relayHint.setText(!cfg ? L.t("บน PC เปิดหน้า DroidWeb แล้วกดปุ่ม “สแกน QR” ด้านล่าง ส่องไปที่ QR บนจอ PC",
+                "On the PC open DroidWeb, then press “Scan QR” below and point at the QR on the PC screen")
                 : (files ? "" : L.t("ยังดูไฟล์จาก PC ไม่ได้ จนกว่าจะอนุญาตการเข้าถึงไฟล์\n", "Files are not available to the PC until you allow file access\n")) + RelayService.host(this));
         filesButton.setVisibility(cfg && !files ? View.VISIBLE : View.GONE);
         touchButton.setVisibility(cfg && InputService.instance == null ? View.VISIBLE : View.GONE);
+        scanButton.setText(cfg ? L.t("สแกน QR เพื่อจับคู่กับ PC เครื่องอื่น", "Scan a QR to pair with another PC") : L.t("สแกน QR เพื่อจับคู่กับ PC", "Scan QR to pair with the PC"));
         manageButton.setVisibility(cfg && on ? View.VISIBLE : View.GONE);
         relayButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         forgetButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
