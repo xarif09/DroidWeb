@@ -42,9 +42,26 @@ import back from "@material-symbols/svg-400/rounded/arrow_back.svg?raw";
 import bell from "@material-symbols/svg-400/rounded/notifications.svg?raw";
 import recents from "@material-symbols/svg-400/rounded/stacks.svg?raw";
 import openNew from "@material-symbols/svg-400/rounded/open_in_new.svg?raw";
+import forward from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
+import viewList from "@material-symbols/svg-400/rounded/view_list.svg?raw";
+import viewGrid from "@material-symbols/svg-400/rounded/grid_view.svg?raw";
+import viewCols from "@material-symbols/svg-400/rounded/view_column.svg?raw";
+import sort from "@material-symbols/svg-400/rounded/sort.svg?raw";
+import checklist from "@material-symbols/svg-400/rounded/checklist.svg?raw";
+import paste from "@material-symbols/svg-400/rounded/content_paste.svg?raw";
+import noteAdd from "@material-symbols/svg-400/rounded/note_add.svg?raw";
+import eye from "@material-symbols/svg-400/rounded/visibility.svg?raw";
+import copy from "@material-symbols/svg-400/rounded/content_copy.svg?raw";
+import cut from "@material-symbols/svg-400/rounded/content_cut.svg?raw";
+import edit from "@material-symbols/svg-400/rounded/edit.svg?raw";
+import info from "@material-symbols/svg-400/rounded/info.svg?raw";
+import fileCopy from "@material-symbols/svg-400/rounded/file_copy.svg?raw";
+import folderUp from "@material-symbols/svg-400/rounded/drive_folder_upload.svg?raw";
+import selectAll from "@material-symbols/svg-400/rounded/select_all.svg?raw";
 
 const RAW = { globe, wifi, mobile, screen, folder, apps, terminal, rocket, pkg, search, logcat, diff, net, spec, menu, usb, linkOff, cable, touch, radar, android,
-  image, movie, music, doc, zip, file, pdf, apk, download, del, upload, newFolder, up, refresh, home, chevron, close, openNew, back, bell, recents };
+  image, movie, music, doc, zip, file, pdf, apk, download, del, upload, newFolder, up, refresh, home, chevron, close, openNew, back, bell, recents,
+  forward, viewList, viewGrid, viewCols, sort, checklist, paste, noteAdd, eye, copy, cut, edit, info, fileCopy, folderUp, selectAll };
 
 /** คืน SVG ของไอคอน (สีตามตัวอักษรรอบข้าง ขนาดคุมด้วย CSS .ic) */
 export const icon = (name, cls = "") => (RAW[name] || "").replace("<svg ", `<svg class="ic ${cls}" aria-hidden="true" focusable="false" `);

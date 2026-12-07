@@ -51,6 +51,10 @@ final class Agent {
                 case "apkpaths": reply(apkPaths(req.getString("pkg"))); finish(); break;
                 case "rm": reply(rm(new File(req.getString("path")))); finish(); break;
                 case "mkdir": reply(new File(req.getString("path")).mkdirs() || new File(req.getString("path")).isDirectory() ? ok() : fail(why(new File(req.getString("path"))))); finish(); break;
+                case "mv": reply(move(new File(req.getString("from")), new File(req.getString("to")))); finish(); break;
+                case "cp": reply(copy(new File(req.getString("from")), new File(req.getString("to")))); finish(); break;
+                case "du": { long[] t = new long[2]; measure(new File(req.getString("path")), t); reply(ok().put("size", t[0]).put("files", t[1])); finish(); break; }
+                case "thumb": reply(thumb(new File(req.getString("path")), req.optInt("px", 256))); finish(); break;
                 case "read": read(new File(req.getString("path"))); break;
                 case "sh": sh(req.getString("cmd")); break;
                 case "write": beginWrite(new File(req.getString("path"))); break;
@@ -228,6 +232,69 @@ final class Agent {
     private JSONObject rm(File f) throws Exception {
         if (!f.exists()) return fail(why(f));
         return deleteAll(f) ? ok() : fail(why(f));
+    }
+
+    // ---------- ย้าย / คัดลอก / ขนาด / รูปย่อ ----------
+    private JSONObject move(File a, File b) throws Exception {
+        if (!a.exists()) return fail(why(a));
+        if (b.exists()) return fail("exists");
+        if (b.getParentFile() != null) b.getParentFile().mkdirs();
+        if (a.renameTo(b)) return ok();
+        // คนละที่เก็บข้อมูล (เช่น ไป SD card): คัดลอกแล้วลบต้นทาง
+        if (!copyAll(a, b)) { deleteAll(b); return fail(why(b.getParentFile() == null ? b : b.getParentFile())); }
+        return deleteAll(a) ? ok() : fail(why(a));
+    }
+
+    private JSONObject copy(File a, File b) throws Exception {
+        if (!a.exists()) return fail(why(a));
+        if (b.exists()) return fail("exists");
+        if (b.getParentFile() != null) b.getParentFile().mkdirs();
+        if (copyAll(a, b)) return ok();
+        deleteAll(b);
+        return fail(why(b.getParentFile() == null ? b : b.getParentFile()));
+    }
+
+    private boolean copyAll(File a, File b) {
+        if (closed) return false;
+        if (a.isDirectory()) {
+            if (!b.mkdirs() && !b.isDirectory()) return false;
+            File[] kids = a.listFiles();
+            if (kids != null) for (File k : kids) if (!copyAll(k, new File(b, k.getName()))) return false;
+            return true;
+        }
+        try (InputStream in = new FileInputStream(a); OutputStream out = new FileOutputStream(b)) {
+            byte[] buf = new byte[256 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) { if (closed) return false; out.write(buf, 0, n); }
+        } catch (Exception e) { return false; }
+        b.setLastModified(a.lastModified());
+        return true;
+    }
+
+    /** t[0] = ขนาดรวม, t[1] = จำนวนไฟล์ */
+    private void measure(File f, long[] t) {
+        if (closed) return;
+        if (f.isDirectory()) { File[] kids = f.listFiles(); if (kids != null) for (File k : kids) measure(k, t); }
+        else { t[0] += f.length(); t[1]++; }
+    }
+
+    /** รูปย่อของรูปภาพ/วิดีโอ/เพลง เป็น WebP (base64) ให้หน้าเว็บแสดงโดยไม่ต้องดึงไฟล์เต็ม */
+    private JSONObject thumb(File f, int px) throws Exception {
+        if (!f.canRead()) return fail(why(f));
+        px = Math.max(48, Math.min(px, 512));
+        android.util.Size size = new android.util.Size(px, px);
+        String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+        android.graphics.Bitmap bm;
+        try {
+            if (n.matches(".*\\.(mp4|mkv|mov|webm|3gp|m4v|avi)$")) bm = android.media.ThumbnailUtils.createVideoThumbnail(f, size, null);
+            else if (n.matches(".*\\.(mp3|m4a|aac|flac|ogg|opus|wav)$")) bm = android.media.ThumbnailUtils.createAudioThumbnail(f, size, null);
+            else bm = android.media.ThumbnailUtils.createImageThumbnail(f, size, null);
+        } catch (Throwable e) { return fail("no_thumb"); }
+        if (bm == null) return fail("no_thumb");
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        bm.compress(android.graphics.Bitmap.CompressFormat.WEBP_LOSSY, 72, out);
+        bm.recycle();
+        return ok().put("data", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP));
     }
 
     private static boolean deleteAll(File f) {
