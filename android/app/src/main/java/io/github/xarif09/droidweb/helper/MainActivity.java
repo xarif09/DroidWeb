@@ -22,153 +22,175 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** หน้าจอเดียวของแอป: บอกขั้นตอน เริ่มการจับคู่ และแสดงผล */
+/** หน้าจับคู่และตั้งค่าของแอป แบ่งเป็นหมวด: จับคู่ / สิทธิ์ / เกี่ยวกับแอป / ขั้นสูง (ADB) */
 public class MainActivity extends Activity implements PairService.Listener, RelayService.Listener {
-    private TextView status;
-    private TextView address;
-    private TextView relayStatus;
-    private TextView relayHint;
-    private Button relayButton;
-    private Button filesButton;
-    private Button touchButton;
-    private Button forgetButton;
-    private Button manageButton;
-    private Button updateButton;
-    private Button scanButton;
-    private Button easyTab, advTab;
-    private LinearLayout easy, adv;
-    private boolean hasUpdate;
-    private boolean asking;
+    /** หน้าจัดการ (WebActivity) ขอให้เปิดตัวสแกนทันทีที่กลับมาหน้านี้ */
+    static boolean pendingScan;
+    /** มาจากหน้าจัดการ: ปุ่มย้อนกลับของเครื่องพากลับไปหน้าจัดการ */
+    static boolean fromManager;
+
+    private Ui ui;
+    private TextView title, status, address, relayStatus, relayHint;
+    private Button backButton, scanFirst, scanAgain, manageButton, relayButton, forgetButton, updateButton;
+    private Ui.Row filesRow, touchRow, notifyRow;
+    private LinearLayout home, adv;
+    private boolean hasUpdate, asking, scanFromManager, notifyAsked;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);   // ไม่ใช้แถบหัวของระบบ: บน Android 15+ มันบังเนื้อหา
         super.onCreate(savedInstanceState);
         boolean fresh = savedInstanceState == null && Intent.ACTION_MAIN.equals(getIntent().getAction());
-        int pad = dp(20);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
+        ui = new Ui(this);
 
-        root.addView(text("DroidWeb Helper", 26, true));
+        title = ui.text("", 19, true);
+        backButton = ui.back(v -> { if (adv.getVisibility() == View.VISIBLE) showMode(false); else WebActivity.open(this); });
+        LinearLayout page = column();
+        page.setBackgroundColor(ui.surface);
+        page.addView(ui.bar(backButton, title));
+        LinearLayout root = column();
+        root.setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(24));
+        home = column();
+        adv = column();
+        root.addView(home);
+        root.addView(adv);
+
+        // ---------- 1. จับคู่ ----------
+        LinearLayout pair = ui.card(L.t("จับคู่กับ PC", "Pair with a PC"), null);
+        relayStatus = ui.text("", 18, true);
+        pair.addView(relayStatus);
+        relayHint = ui.note("");
+        pair.addView(relayHint);
+        scanFirst = ui.primary(L.t("สแกน QR เพื่อจับคู่", "Scan QR to pair"), v -> scanQr());
+        pair.addView(scanFirst);
+        manageButton = ui.primary(L.t("เปิดหน้าจัดการ", "Open the manager"), v -> WebActivity.open(this));
+        pair.addView(manageButton);
+        scanAgain = ui.tonal(L.t("สแกน QR จับคู่ PC เครื่องอื่น", "Scan QR to pair another PC"), v -> scanQr());
+        pair.addView(scanAgain);
+        relayButton = ui.plain("", v -> {
+            if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
+            else RelayService.send(this, RelayService.ACTION_START);
+        });
+        forgetButton = ui.risky(L.t("เลิกจับคู่", "Unpair"), v -> new AlertDialog.Builder(this)
+                .setTitle(L.t("เลิกจับคู่กับ PC นี้?", "Unpair from this PC?"))
+                .setMessage(L.t("PC จะเข้าถึงมือถือเครื่องนี้ไม่ได้อีก จนกว่าจะสแกน QR ใหม่", "The PC loses access to this phone until you scan a QR again"))
+                .setPositiveButton(L.t("เลิกจับคู่", "Unpair"), (d, w) -> {
+                    if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
+                    RelayService.clear(this);
+                    showRelay();
+                })
+                .setNegativeButton(L.t("ยกเลิก", "Cancel"), null).show());
+        pair.addView(pairOf(relayButton, forgetButton));
+        home.addView(pair);
+
+        // ---------- 2. สิทธิ์ ----------
+        LinearLayout perm = ui.card(L.t("สิทธิ์ของแอป", "Permissions"),
+                L.t("เปิดเฉพาะที่จะใช้ ปิดคืนได้ในการตั้งค่าของเครื่อง", "Turn on only what you use. Turn off again in system settings."));
+        filesRow = ui.new Row(L.t("ไฟล์", "Files"), L.t("ให้ PC ดูและจัดการไฟล์ในเครื่อง", "Lets the PC browse and manage files"), v -> openFilesAccess());
+        touchRow = ui.new Row(L.t("แตะหน้าจอ", "Screen touch"), L.t("ให้ PC แตะและปัดขณะดูหน้าจอ", "Lets the PC tap and swipe while viewing the screen"), v -> explainTouch());
+        notifyRow = ui.new Row(L.t("การแจ้งเตือน", "Notifications"), L.t("แสดงสถานะขณะทำงานเบื้องหลัง", "Shows status while running in the background"), v -> grantNotifications());
+        perm.addView(filesRow.view);
+        perm.addView(touchRow.view);
+        perm.addView(notifyRow.view);
+        home.addView(perm);
+
+        // ---------- 3. เกี่ยวกับแอป ----------
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
-        root.addView(text(L.t("เวอร์ชัน ", "Version ") + ver, 13, false));
-        root.addView(text(L.t("ให้ PC ของคุณจัดการมือถือเครื่องนี้ผ่านหน้าเว็บ DroidWeb: ดูข้อมูลเครื่อง ไฟล์ และแอป",
-                "Lets your PC manage this phone from the DroidWeb web page: device info, files and apps."), 14, false));
-
-        updateButton = button(L.t("ตรวจหาอัปเดต", "Check for updates"), v -> {
+        LinearLayout about = ui.card(L.t("เกี่ยวกับแอป", "About"), null);
+        about.addView(ui.text("DroidWeb Helper " + ver, 15, false));
+        updateButton = ui.plain(L.t("ตรวจหาอัปเดต", "Check for updates"), v -> {
             updateButton.setEnabled(false);
             if (hasUpdate) { Updater.install(this, (text, done) -> { updateButton.setText(text); if (done) updateButton.setEnabled(true); }); return; }
             updateButton.setText(L.t("กำลังตรวจ…", "Checking…"));
             Updater.check(this, latest -> { updateButton.setEnabled(true); showUpdate(latest, true); });
         });
-        root.addView(updateButton);
+        about.addView(updateButton);
+        home.addView(about);
 
-        // ---------- ปุ่มสลับโหมด ----------
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setPadding(0, dp(10), 0, 0);
-        easyTab = button("", v -> showMode(false));
-        advTab = button("", v -> showMode(true));
-        for (Button b : new Button[]{easyTab, advTab}) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            b.setLayoutParams(lp);
-            tabs.addView(b);
-        }
-        root.addView(tabs);
-        easy = new LinearLayout(this);
-        easy.setOrientation(LinearLayout.VERTICAL);
-        root.addView(easy);
+        // ---------- 4. ขั้นสูง ----------
+        LinearLayout more = ui.card(L.t("ขั้นสูง", "Advanced"),
+                L.t("สำหรับนักพัฒนา: เปิด ADB ผ่าน Wi-Fi โดยไม่ใช้สาย การใช้งานทั่วไปไม่ต้องใช้", "For developers: turn on ADB over Wi-Fi without a cable. Not needed for normal use."));
+        more.addView(ui.plain(L.t("ADB ผ่าน Wi-Fi", "ADB over Wi-Fi"), v -> showMode(true)));
+        home.addView(more);
 
-        relayStatus = text("", 17, true);
-        easy.addView(relayStatus);
-        relayHint = text("", 14, false);
-        easy.addView(relayHint);
-        scanButton = button("", v -> scanQr());
-        easy.addView(scanButton);
-        manageButton = button(L.t("เปิดหน้าจัดการ", "Open the manager"), v -> WebActivity.open(this));
-        easy.addView(manageButton);
-        filesButton = button(L.t("อนุญาตการเข้าถึงไฟล์", "Allow file access"), v -> openFilesAccess());
-        easy.addView(filesButton);
-        touchButton = button(L.t("อนุญาตให้ PC แตะหน้าจอ (ทำครั้งเดียว)", "Let the PC tap the screen (once)"), v -> {
-            new AlertDialog.Builder(this).setTitle(L.t("อนุญาตให้ PC แตะหน้าจอ", "Let the PC tap the screen"))
-                .setMessage(L.t("1. กด \"ไปที่การตั้งค่า\"\n2. แตะ \"แอปที่ติดตั้ง\" แล้วแตะ \"DroidWeb Helper\"\n3. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\nถ้าสวิตช์กดไม่ได้ (Samsung/Android 13 ขึ้นไป): ไปที่ การตั้งค่า > แอป > DroidWeb Helper > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่",
-                    "1. Tap \"Open settings\"\n2. Tap \"Installed apps\" then \"DroidWeb Helper\"\n3. Turn it on and tap \"Allow\"\n\nIf the switch is greyed out (Android 13+): Settings > Apps > DroidWeb Helper > ⋮ > \"Allow restricted settings\", then try again"))
-                .setPositiveButton(L.t("ไปที่การตั้งค่า", "Open settings"), (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                .setNegativeButton(L.t("ปิด", "Close"), null).show();
-        });
-        easy.addView(touchButton);
-        relayButton = button("", v -> {
-            if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
-            else { askNotifications(); RelayService.send(this, RelayService.ACTION_START); }
-        });
-        easy.addView(relayButton);
-        forgetButton = button(L.t("เลิกเชื่อมกับ PC นี้", "Unlink this PC"), v -> {
-            if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
-            RelayService.clear(this);
-            showRelay();
-        });
-        easy.addView(forgetButton);
+        // ---------- หน้า ADB ผ่าน Wi-Fi ----------
+        LinearLayout st = ui.card(L.t("สถานะ", "Status"), null);
+        address = ui.text("", 15, true);
+        st.addView(address);
+        status = ui.text(PairService.getLastStatus(), 14, false);
+        status.setTextIsSelectable(true);
+        st.addView(status);
+        adv.addView(st);
 
-        // ---------- โหมดขั้นสูง (ADB) ซ่อนไว้จนกว่าจะกดเปิด ----------
-        adv = new LinearLayout(this);
-        adv.setOrientation(LinearLayout.VERTICAL);
-        root.addView(adv);
+        LinearLayout first = ui.card(L.t("ครั้งแรก: จับคู่", "First time: pair"), null);
+        first.addView(ui.text(L.t("1. กด “เริ่มจับคู่” แอปจะเปิดตัวเลือกสำหรับนักพัฒนาให้\n2. เปิดสวิตช์ “การแก้ไขข้อบกพร่องแบบไร้สาย” แล้วแตะเข้าไป\n3. แตะ “จับคู่อุปกรณ์ด้วยรหัสการจับคู่”\n4. ดึงแถบแจ้งเตือนลง แตะ “ใส่รหัส” ที่การแจ้งเตือนของแอปนี้ แล้วพิมพ์รหัส 6 หลัก",
+                "1. Press “Start pairing”; the app opens Developer options\n2. Turn on “Wireless debugging” and tap into it\n3. Tap “Pair device with pairing code”\n4. Pull down the notification shade, tap “Enter code” on this app's notification and type the 6-digit code"), 14, false));
+        first.addView(ui.primary(L.t("เริ่มจับคู่", "Start pairing"), v -> startPairing()));
+        adv.addView(first);
 
-        adv.addView(text(L.t("เปิด ADB ผ่าน Wi-Fi ให้เครื่องนี้โดยไม่ต้องใช้สาย สำหรับงานที่แอปทั่วไปทำไม่ได้ เช่น Logcat หรือดูหน้าจอ ต้องเปิดตัวเลือกสำหรับนักพัฒนา",
-                "Turns on ADB over Wi-Fi without a cable, for things a normal app cannot do such as Logcat or screen view. Needs Developer options."), 14, false));
-        address = text("", 14, true);
-        adv.addView(address);
-        status = text(PairService.getLastStatus(), 15, false);
-        status.setPadding(0, dp(8), 0, dp(8));
-        adv.addView(status);
+        LinearLayout next = ui.card(L.t("ครั้งถัดไป", "Next times"),
+                L.t("เปิด “การแก้ไขข้อบกพร่องแบบไร้สาย” ไว้ แล้วกดปุ่มนี้ ต้องกดใหม่หลังรีบูตทุกครั้ง", "Keep “Wireless debugging” on and press this button. Press it again after every reboot."));
+        next.addView(ui.tonal(L.t("เปิด ADB ผ่าน Wi-Fi (พอร์ต 5555)", "Enable ADB over Wi-Fi (port 5555)"), v -> { if (!developerOptionsOn()) explainDeveloperOptions(); else if (askNotifications()) PairService.send(this, PairService.ACTION_ENABLE); }));
+        next.addView(ui.plain(L.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Open Developer options"), v -> openDeveloperOptions()));
+        adv.addView(next);
 
-        adv.addView(text(L.t("ครั้งแรก (จับคู่)", "First time (pair)"), 18, true));
-        adv.addView(text(L.t("1. กด “เริ่มจับคู่” ด้านล่าง แอปจะเปิดตัวเลือกสำหรับนักพัฒนาให้\n2. เปิดสวิตช์ “การแก้ไขข้อบกพร่องแบบไร้สาย” แล้วแตะเข้าไป\n3. แตะ “จับคู่อุปกรณ์ด้วยรหัสการจับคู่”\n4. ดึงแถบแจ้งเตือนลง แตะ “ใส่รหัส” ที่การแจ้งเตือนของแอปนี้ แล้วพิมพ์รหัส 6 หลัก",
-                "1. Press “Start pairing” below; the app opens Developer options\n2. Turn on “Wireless debugging” and tap into it\n3. Tap “Pair device with pairing code”\n4. Pull down the notification shade, tap “Enter code” on this app's notification and type the 6-digit code"), 14, false));
-        adv.addView(button(L.t("เริ่มจับคู่", "Start pairing"), v -> startPairing()));
-
-        adv.addView(text(L.t("ครั้งถัดไป (เคยจับคู่แล้ว)", "Next times (already paired)"), 18, true));
-        adv.addView(text(L.t("เปิดสวิตช์ “การแก้ไขข้อบกพร่องแบบไร้สาย” ไว้ แล้วกดปุ่มนี้ ต้องกดใหม่ทุกครั้งหลังรีบูตมือถือ",
-                "Keep “Wireless debugging” on and press this button. Press it again after every reboot."), 14, false));
-        adv.addView(button(L.t("เปิด ADB ผ่าน Wi-Fi (พอร์ต 5555)", "Enable ADB over Wi-Fi (port 5555)"), v -> { if (!developerOptionsOn()) explainDeveloperOptions(); else if (askNotifications()) PairService.send(this, PairService.ACTION_ENABLE); }));
-        adv.addView(button(L.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Open Developer options"), v -> openDeveloperOptions()));
-
-        adv.addView(text(L.t("ถ้าการแจ้งเตือนไม่ขึ้น: ใส่รหัสตรงนี้แทนได้ (ต้องใช้โหมดแบ่งจอ เพราะหน้าจับคู่จะปิดเมื่อสลับแอป)",
-                "If no notification appears: enter the code here instead (use split screen, because the pairing screen closes when you switch apps)"), 12, false));
+        LinearLayout manual = ui.card(L.t("ถ้าการแจ้งเตือนไม่ขึ้น", "If no notification appears"),
+                L.t("ใส่รหัสตรงนี้แทน โดยใช้โหมดแบ่งจอ เพราะหน้าจับคู่จะปิดเมื่อสลับแอป", "Enter the code here instead, using split screen, because the pairing screen closes when you switch apps."));
         EditText code = new EditText(this);
         code.setHint(L.t("รหัส 6 หลัก", "6-digit code"));
         code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        adv.addView(code);
-        adv.addView(button(L.t("จับคู่ด้วยรหัสนี้", "Pair with this code"), v -> {
-            startService(new Intent(this, PairService.class).setAction(PairService.ACTION_REPLY).putExtra("code", code.getText().toString()));
-        }));
+        manual.addView(code);
+        manual.addView(ui.plain(L.t("จับคู่ด้วยรหัสนี้", "Pair with this code"), v ->
+                startService(new Intent(this, PairService.class).setAction(PairService.ACTION_REPLY).putExtra("code", code.getText().toString()))));
+        adv.addView(manual);
+        adv.addView(ui.note(L.t("เมื่อเปิดแล้ว อุปกรณ์อื่นใน Wi-Fi วงเดียวกันจะขอเชื่อมต่อ ADB ได้ (มือถือถามอนุญาตก่อนเสมอ) จึงควรใช้ในเครือข่ายที่ไว้ใจ พอร์ตปิดเองเมื่อรีบูต",
+                "Once on, other devices on the same Wi-Fi can ask to connect by ADB (the phone always asks first), so use it on trusted networks. The port closes on reboot.")));
 
-        adv.addView(text(L.t("ข้อควรรู้: เมื่อเปิดแล้ว อุปกรณ์อื่นใน Wi-Fi วงเดียวกันจะขอเชื่อมต่อ ADB ได้ (มือถือจะถามอนุญาตก่อนเสมอ) จึงควรใช้ในเครือข่ายที่ไว้ใจ พอร์ตจะปิดเองเมื่อรีบูตมือถือ",
-                "Note: once on, other devices on the same Wi-Fi can ask to connect by ADB (the phone always asks first), so use it on trusted networks. The port closes when the phone reboots."), 12, false));
-
-        adv.addView(button(L.t("← กลับโหมดปกติ", "← Back to normal mode"), v -> showMode(false)));
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
-        Ui.fit(scroll);
-        setContentView(scroll);
+        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        Ui.fit(page);
+        setContentView(page);
         showMode(savedInstanceState != null && savedInstanceState.getBoolean("adv"));
         handleLink(getIntent());
         if (fresh && RelayService.configured(this)) {
             if (!RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_START);
+            fromManager = true;
             WebActivity.open(this);
         }
     }
 
-    /** สลับระหว่างโหมดปกติ (ผ่านแอป) กับโหมดขั้นสูง (ADB) */
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    /** ปุ่มสองปุ่มเคียงกัน กว้างเท่ากัน */
+    private LinearLayout pairOf(Button a, Button b) {
+        LinearLayout row = new LinearLayout(this);
+        for (Button x : new Button[]{a, b}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.topMargin = ui.dp(8);
+            if (x == b) lp.leftMargin = ui.dp(8);
+            row.addView(x, lp);
+        }
+        return row;
+    }
+
+    /** สลับระหว่างหน้าหลัก (จับคู่และตั้งค่า) กับหน้า ADB ผ่าน Wi-Fi */
     private void showMode(boolean advanced) {
-        easy.setVisibility(advanced ? View.GONE : View.VISIBLE);
+        home.setVisibility(advanced ? View.GONE : View.VISIBLE);
         adv.setVisibility(advanced ? View.VISIBLE : View.GONE);
-        easyTab.setText((advanced ? "" : "● ") + L.t("โหมดปกติ", "Normal mode"));
-        advTab.setText((advanced ? "● " : "") + L.t("โหมดขั้นสูง (ADB)", "Advanced (ADB)"));
-        easyTab.setAlpha(advanced ? 0.6f : 1f);
-        advTab.setAlpha(advanced ? 1f : 0.6f);
+        showBar();
+    }
+
+    private void showBar() {
+        boolean advanced = adv.getVisibility() == View.VISIBLE;
+        boolean manager = RelayService.configured(this) && RelayService.isRunning();
+        title.setText(advanced ? L.t("ADB ผ่าน Wi-Fi", "ADB over Wi-Fi") : manager ? L.t("จับคู่และตั้งค่า", "Pairing & settings") : "DroidWeb Helper");
+        backButton.setVisibility(advanced || manager ? View.VISIBLE : View.GONE);
     }
 
     private void showUpdate(int latest, boolean asked) {
@@ -186,7 +208,37 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
 
     @Override
     public void onBackPressed() {
-        if (adv.getVisibility() == View.VISIBLE) showMode(false); else super.onBackPressed();
+        if (adv.getVisibility() == View.VISIBLE) { showMode(false); return; }
+        if (fromManager && RelayService.configured(this) && RelayService.isRunning()) { WebActivity.open(this); return; }
+        super.onBackPressed();
+    }
+
+    private void explainTouch() {
+        new AlertDialog.Builder(this).setTitle(L.t("อนุญาตให้ PC แตะหน้าจอ", "Let the PC tap the screen"))
+                .setMessage(L.t("1. กด \"ไปที่การตั้งค่า\"\n2. แตะ \"แอปที่ติดตั้ง\" แล้วแตะ \"DroidWeb Helper\"\n3. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\nถ้าสวิตช์กดไม่ได้ (Samsung/Android 13 ขึ้นไป): ไปที่ การตั้งค่า > แอป > DroidWeb Helper > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่",
+                        "1. Tap \"Open settings\"\n2. Tap \"Installed apps\" then \"DroidWeb Helper\"\n3. Turn it on and tap \"Allow\"\n\nIf the switch is greyed out (Android 13+): Settings > Apps > DroidWeb Helper > ⋮ > \"Allow restricted settings\", then try again"))
+                .setPositiveButton(L.t("ไปที่การตั้งค่า", "Open settings"), (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton(L.t("ปิด", "Close"), null).show();
+    }
+
+    private boolean notificationsOn() {
+        return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
+    }
+
+    /** ขอสิทธิ์แจ้งเตือน: ครั้งแรกถามด้วยหน้าต่างของระบบ ถ้าเคยปฏิเสธแล้วพาไปหน้าตั้งค่าของแอป */
+    private void grantNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && !notifyAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifyAsked = true;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            return;
+        }
+        try { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        showRelay();
     }
 
     @Override
@@ -209,15 +261,24 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
             com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this).startScan()
                     .addOnSuccessListener(code -> {
                         Uri d = fromQr(code.getRawValue());
-                        if (d == null) Toast.makeText(this, L.t("QR นี้ไม่ใช่ของ DroidWeb — สแกน QR ที่หน้า DroidWeb บน PC", "Not a DroidWeb QR — scan the one shown on the DroidWeb page on the PC"), Toast.LENGTH_LONG).show();
-                        else offer(d, true);
+                        if (d == null) { Toast.makeText(this, L.t("QR นี้ไม่ใช่ของ DroidWeb — สแกน QR ที่หน้า DroidWeb บน PC", "Not a DroidWeb QR — scan the one shown on the DroidWeb page on the PC"), Toast.LENGTH_LONG).show(); scanDone(); }
+                        else if (!offer(d, true)) scanDone();
                     })
+                    .addOnCanceledListener(this::scanDone)
                     .addOnFailureListener(e -> scanFailed());
         } catch (Throwable e) { scanFailed(); }
     }
 
     private void scanFailed() {
         Toast.makeText(this, L.t("เปิดตัวสแกนไม่ได้ — ใช้แอปกล้องของมือถือสแกน QR แทนได้", "Could not open the scanner — scan the QR with the phone's camera app instead"), Toast.LENGTH_LONG).show();
+        scanDone();
+    }
+
+    /** สแกนจบโดยไม่ได้จับคู่ใหม่: ถ้ากดสแกนมาจากหน้าจัดการ ก็กลับไปหน้าจัดการ */
+    private void scanDone() {
+        if (!scanFromManager) return;
+        scanFromManager = false;
+        if (RelayService.configured(this) && RelayService.isRunning()) WebActivity.open(this);
     }
 
     /** ข้อความใน QR -> droidweb://relay?u=..&r=.. */
@@ -247,19 +308,27 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         if (asking) return true;
         asking = true;
         String host = Uri.parse(url).getHost();
+        final boolean replace = RelayService.configured(this) && !(url.equals(RelayService.url(this)) && room.equals(RelayService.room(this)));
+        final boolean[] allowed = {false};
         new AlertDialog.Builder(this)
                 .setTitle(L.t("ให้ PC ของคุณจัดการมือถือเครื่องนี้?", "Let your PC manage this phone?"))
                 .setMessage(L.t("PC ที่แสดง QR นี้จะดูข้อมูลเครื่อง ไฟล์ และแอปของเครื่องนี้ได้ ผ่านเซิร์ฟเวอร์:\n\n", "The PC that showed this QR will be able to see this phone's info, files and apps, through the server:\n\n")
-                        + host + L.t("\n\nกดอนุญาตเฉพาะเมื่อ QR มาจาก PC ของคุณเอง", "\n\nAllow only if the QR came from your own PC"))
+                        + host + L.t("\n\nกดอนุญาตเฉพาะเมื่อ QR มาจาก PC ของคุณเอง", "\n\nAllow only if the QR came from your own PC")
+                        + (replace ? L.t("\n\nการจับคู่เดิมจะถูกแทนที่", "\n\nThis replaces the current pairing") : ""))
                 .setPositiveButton(L.t("อนุญาต", "Allow"), (dlg, w) -> {
+                    allowed[0] = true;
+                    scanFromManager = false;
+                    // จับคู่ใหม่ขณะทำงานอยู่: หยุดก่อน เพื่อให้ต่อใหม่ด้วยห้องใหม่
+                    if (replace && RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_STOP);
                     RelayService.save(this, url, room);
                     askNotifications();
                     RelayService.send(this, RelayService.ACTION_START);
                     showRelay();
+                    fromManager = true;
                     if (!Environment.isExternalStorageManager()) openFilesAccess(); else WebActivity.open(this);
                 })
                 .setNegativeButton(L.t("ยกเลิก", "Cancel"), null)
-                .setOnDismissListener(dlg -> asking = false)
+                .setOnDismissListener(dlg -> { asking = false; if (!allowed[0]) scanDone(); })
                 .show();
         return true;
     }
@@ -291,19 +360,20 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
 
     private void showRelay() {
         boolean cfg = RelayService.configured(this), on = RelayService.isRunning();
-        boolean files = Environment.isExternalStorageManager();
-        relayStatus.setText(!cfg ? L.t("ยังไม่ได้เชื่อมกับ PC", "Not linked to a PC yet")
-                : on ? RelayService.getLastStatus() : L.t("หยุดอยู่", "Stopped"));
-        relayHint.setText(!cfg ? L.t("บน PC เปิดหน้า DroidWeb แล้วกดปุ่ม “สแกน QR” ด้านล่าง ส่องไปที่ QR บนจอ PC",
-                "On the PC open DroidWeb, then press “Scan QR” below and point at the QR on the PC screen")
-                : (files ? "" : L.t("ยังดูไฟล์จาก PC ไม่ได้ จนกว่าจะอนุญาตการเข้าถึงไฟล์\n", "Files are not available to the PC until you allow file access\n")) + RelayService.host(this));
-        filesButton.setVisibility(cfg && !files ? View.VISIBLE : View.GONE);
-        touchButton.setVisibility(cfg && InputService.instance == null ? View.VISIBLE : View.GONE);
-        scanButton.setText(cfg ? L.t("สแกน QR เพื่อจับคู่กับ PC เครื่องอื่น", "Scan a QR to pair with another PC") : L.t("สแกน QR เพื่อจับคู่กับ PC", "Scan QR to pair with the PC"));
+        relayStatus.setText(!cfg ? L.t("ยังไม่ได้จับคู่", "Not paired yet")
+                : on ? RelayService.getLastStatus() : L.t("หยุดชั่วคราว", "Paused"));
+        relayHint.setText(!cfg ? L.t("เปิดหน้า DroidWeb บน PC แล้วสแกน QR ที่แสดงบนจอ", "Open DroidWeb on the PC, then scan the QR shown on its screen")
+                : L.t("ผ่านเซิร์ฟเวอร์ ", "Through ") + RelayService.host(this));
+        scanFirst.setVisibility(cfg ? View.GONE : View.VISIBLE);
+        scanAgain.setVisibility(cfg ? View.VISIBLE : View.GONE);
         manageButton.setVisibility(cfg && on ? View.VISIBLE : View.GONE);
         relayButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         forgetButton.setVisibility(cfg ? View.VISIBLE : View.GONE);
         relayButton.setText(on ? L.t("หยุดชั่วคราว", "Pause") : L.t("เริ่มทำงาน", "Start"));
+        filesRow.set(Environment.isExternalStorageManager());
+        touchRow.set(InputService.instance != null);
+        notifyRow.set(notificationsOn());
+        showBar();
     }
 
     @Override
@@ -319,6 +389,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         status.setText(PairService.getLastStatus());
         String ip = PairService.wifiIp();
         address.setText(ip == null ? L.t("ยังไม่ได้ต่อ Wi-Fi", "Not connected to Wi-Fi") : L.t("IP ของเครื่องนี้: ", "This phone's IP: ") + ip);
+        if (pendingScan) { pendingScan = false; scanFromManager = true; scanQr(); }
     }
 
     @Override
@@ -394,30 +465,5 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         for (Intent i : tries) {
             try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception ignored) {}
         }
-    }
-
-    private TextView text(String s, int sp, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        if (bold) t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
-        t.setPadding(0, dp(bold ? 14 : 4), 0, dp(4));
-        t.setTextIsSelectable(true);
-        return t;
-    }
-
-    private Button button(String s, View.OnClickListener onClick) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setOnClickListener(onClick);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(6);
-        b.setLayoutParams(lp);
-        return b;
-    }
-
-    private int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

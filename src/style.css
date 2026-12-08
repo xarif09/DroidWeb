@@ -378,4 +378,30 @@ pre.code { background: var(--surface-high); padding: 14px; border-radius: 16px; 
   .fx-tools .btn span { display: none; } .fx-tools .btn { padding: 0 14px; } .fx-tools .btn .ic { margin: 0; }
   .fx-tools .fx-gap { display: none; }
 }
+
+/* ---------- หัวหน้า / แถวตัวเลือก / โหมดในแอป ---------- */
+h2:has(+ .lead) { margin-bottom: 4px; }
+.lead { color: var(--on-surface-variant); margin: 0 0 18px; max-width: 70ch; }
+.lead.flat { margin-bottom: 8px; }
+.opt { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--outline-variant); }
+h3 + .opt { border-top: 0; padding-top: 0; }
+.opt > div:first-child { flex: 1; min-width: 0; }
+.opt > button, .opt > span { flex: none; }
+details.card > summary { list-style-position: inside; }
+details.card[open] > summary { margin-bottom: 12px; }
+.nav-group:empty { padding: 0; }
+.conn .muted { font-size: 13px; }
+.conn { margin-left: auto; }
+.in-app { --bar: 0px; }
+.in-app header, .in-app #sidebar, .in-app #scrim, .in-app .warnbar { display: none !important; }
+.in-app main { padding-top: 10px; }
+@media (max-width: 860px) {
+  #menu { display: none; }
+  .brand { padding-left: 8px; }
+  .conn { flex: 0 1 auto; order: 0; overflow: hidden; }
+  .conn button { flex: none; }
+  .conn > .muted { display: none; }
+  .conn #btn-disc span { display: none; } .conn #btn-disc { padding: 0 12px; } .conn #btn-disc .ic { margin: 0; }
+  .opt { flex-wrap: wrap; }
+}
 [hidden] { display: none !important; }

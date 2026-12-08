@@ -58,10 +58,12 @@ import info from "@material-symbols/svg-400/rounded/info.svg?raw";
 import fileCopy from "@material-symbols/svg-400/rounded/file_copy.svg?raw";
 import folderUp from "@material-symbols/svg-400/rounded/drive_folder_upload.svg?raw";
 import selectAll from "@material-symbols/svg-400/rounded/select_all.svg?raw";
+import qr from "@material-symbols/svg-400/rounded/qr_code_scanner.svg?raw";
+import settings from "@material-symbols/svg-400/rounded/settings.svg?raw";
 
 const RAW = { globe, wifi, mobile, screen, folder, apps, terminal, rocket, pkg, search, logcat, diff, net, spec, menu, usb, linkOff, cable, touch, radar, android,
   image, movie, music, doc, zip, file, pdf, apk, download, del, upload, newFolder, up, refresh, home, chevron, close, openNew, back, bell, recents,
-  forward, viewList, viewGrid, viewCols, sort, checklist, paste, noteAdd, eye, copy, cut, edit, info, fileCopy, folderUp, selectAll };
+  forward, viewList, viewGrid, viewCols, sort, checklist, paste, noteAdd, eye, copy, cut, edit, info, fileCopy, folderUp, selectAll, qr, settings };
 
 /** คืน SVG ของไอคอน (สีตามตัวอักษรรอบข้าง ขนาดคุมด้วย CSS .ic) */
 export const icon = (name, cls = "") => (RAW[name] || "").replace("<svg ", `<svg class="ic ${cls}" aria-hidden="true" focusable="false" `);

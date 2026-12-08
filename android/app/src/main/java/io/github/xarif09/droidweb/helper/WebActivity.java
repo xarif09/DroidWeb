@@ -27,6 +27,7 @@ public class WebActivity extends Activity {
 
     static boolean open(Activity from) {
         if (!RelayService.configured(from)) return false;
+        MainActivity.fromManager = true;
         from.startActivity(new Intent(from, WebActivity.class));
         return true;
     }
@@ -36,30 +37,22 @@ public class WebActivity extends Activity {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         super.onCreate(state);
         web = new WebView(this);
-        // แถบหัวของแอปเอง: ชื่อ + ปุ่มกลับไปหน้าจับคู่/ตั้งค่า (สแกน QR, อัปเดต, อนุญาตสิทธิ์, หยุด, เลิกเชื่อม)
-        float d = getResources().getDisplayMetrics().density;
-        android.widget.LinearLayout bar = new android.widget.LinearLayout(this);
-        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        bar.setPadding((int) (16 * d), (int) (2 * d), (int) (8 * d), (int) (2 * d));
-        android.widget.TextView title = new android.widget.TextView(this);
-        title.setText("DroidWeb");
-        title.setTextSize(18);
-        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
-        bar.addView(title, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
-        android.widget.Button back = new android.widget.Button(this);
-        back.setAllCaps(false);
-        back.setText(L.t("จับคู่ / ตั้งค่า", "Pair / settings"));
-        back.setOnClickListener(v -> finish());
-        bar.addView(back, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        // แถบบนของแอป (แถบเดียว — หน้าเว็บข้างในซ่อนแถบของตัวเอง): ชื่อ + สแกน QR จับคู่ + ตั้งค่า
+        Ui ui = new Ui(this);
+        android.widget.Button scan = ui.small(ui.tonal(L.t("สแกน QR", "Scan QR"), v -> { MainActivity.pendingScan = true; finish(); }));
+        android.widget.Button settings = ui.small(ui.plain(L.t("ตั้งค่า", "Settings"), v -> finish()));
         android.widget.LinearLayout page = new android.widget.LinearLayout(this);
         page.setOrientation(android.widget.LinearLayout.VERTICAL);
-        page.addView(bar, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        page.setBackgroundColor(ui.surface);
+        page.addView(ui.bar(null, ui.text("DroidWeb", 19, true), scan, settings), new android.widget.LinearLayout.LayoutParams(-1, -2));
         page.addView(web, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
         Ui.fit(page);
         setContentView(page);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        // บอกหน้าเว็บว่าเปิดอยู่ในแอป: หน้าเว็บจะซ่อนแถบบน เมนูเชื่อมต่อ และหน้าที่ใช้ไม่ได้บนเครื่องตัวเอง
+        s.setUserAgentString(s.getUserAgentString() + " DroidWebApp/1");
         final String base = RelayService.url(this);
         final String host = Uri.parse(base).getHost();
         web.setWebViewClient(new WebViewClient() {
@@ -107,6 +100,7 @@ public class WebActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        // หน้าจัดการคือหน้าหลักของแอป: ย้อนกลับจากที่นี่ = ออกจากแอป (หน้าตั้งค่าเข้าจากปุ่มบนแถบ)
+        if (web.canGoBack()) web.goBack(); else finishAffinity();
     }
 }
