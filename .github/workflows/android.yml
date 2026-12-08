@@ -41,3 +41,4 @@ jobs:
           gh release view helper-latest >/dev/null 2>&1 || gh release create helper-latest --title "DroidWeb Helper (latest build)" --notes "Automatic build of the Android helper app. Install on the phone to enable ADB over Wi-Fi without a cable (Android 11+)." --prerelease
           echo "$GITHUB_RUN_NUMBER" > helper-version.txt
           gh release upload helper-latest droidweb-helper.apk helper-version.txt --clobber
+          gh release edit helper-latest --title "DroidWeb Helper 0.1.$GITHUB_RUN_NUMBER"

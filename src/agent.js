@@ -98,6 +98,8 @@ export class AgentDevice {
   async rm(path) { await this.call("rm", { path }); }
   async mkdir(path) { await this.call("mkdir", { path }); }
   async pull(path, onProgress) { return this._bytes({ op: "read", path }, onProgress); }
+  /** อ่านเฉพาะช่วงของไฟล์ (แอปรุ่นที่รายงาน range ใน info เท่านั้น) */
+  async pullRange(path, off, len) { return this._bytes({ op: "read", path, off, len }); }
 
   /** รูปแบบเดียวกับ adb sync: type 4 = โฟลเดอร์, 8 = ไฟล์ */
   async readdir(path) {

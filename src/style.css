@@ -460,4 +460,20 @@ h3 { margin-bottom: 8px; font-size: 15px; }
   .hw-tiles { grid-template-columns: repeat(4, 1fr); }
   .hph { grid-template-columns: repeat(4, 1fr); }
 }
+.fx-found { max-height: 58vh; overflow: auto; margin: 10px 0 14px; }
+.fx-found .it.row { grid-template-columns: 26px minmax(0, 1fr) 80px; text-decoration: none; color: inherit; padding: 4px 8px; }
+.fx-found .nm { white-space: normal; } .fx-found .nm .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-text { grid-column: 1; grid-row: 3; } .hw-dl { grid-row: 4; }
+.htx { display: flex; gap: 6px; align-items: flex-end; margin-bottom: 6px; } .htx textarea { flex: 1; min-height: 0; font: inherit; font-size: 13px; padding: 6px 10px; resize: vertical; } .htx button { margin: 0; }
+.hmsg { display: flex; align-items: center; gap: 8px; padding: 3px 0; } .hmsg .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.hw-photos { grid-row: 2 / span 3; }
+/* หน้าหลัก: สองคอลัมน์อิสระ (ซ้าย = เครื่องและเครื่องมือ, ขวา = ทางลัดและรูป) */
+.home { display: flex; flex-direction: row-reverse; gap: 28px; align-items: flex-start; }
+.hcol-l { width: 330px; flex: none; min-width: 0; } .hcol-r { flex: 1; min-width: 0; }
+.hcol > .hw:last-child { border-bottom: 0; }
+@media (max-width: 860px) {
+  .home { flex-direction: column; gap: 0; } .hcol { display: contents; }
+  .home .hw { width: 100%; border-bottom: 1px solid var(--outline-variant); }
+  .hw-dev { order: 1; } .hw-tiles { order: 2; } .hw-photos { order: 3; } .hw-text { order: 4; } .hw-dl { order: 5; } .hw-send { order: 6; }
+}
 [hidden] { display: none !important; }

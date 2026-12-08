@@ -1,3 +1,4 @@
+import { canStream, streamUrl } from "./media.js";
 // ตัวจัดการไฟล์: 3 มุมมอง (รายการ / ไอคอน / คอลัมน์แบบ Finder), คัดลอก-ตัด-วาง, เปลี่ยนชื่อ, ดูตัวอย่าง/เล่นไฟล์บนหน้าเว็บ
 // ใช้ได้ทั้งโหมดแอป (AgentDevice) และโหมด ADB (Device) ผ่านเมธอดชุดเดียวกัน: readdir / pull / push / sh
 import { zipSync } from "fflate";
@@ -45,7 +46,8 @@ export function filesView(el, h) {
     <button class="icon-btn" id="fxFwd" title="ไปข้างหน้า">${icon("forward")}</button>
     <button class="icon-btn" id="fxUp" title="ขึ้นหนึ่งระดับ">${icon("up")}</button>
     <div class="crumbs" id="fxCrumbs"></div>
-    <input id="fxFind" class="fx-find" placeholder="กรองชื่อในโฟลเดอร์นี้" type="search">
+    <input id="fxFind" class="fx-find" placeholder="กรองชื่อ · Enter = ค้นในโฟลเดอร์ย่อย" type="search">
+    <button class="icon-btn" id="fxDeep" title="ค้นในโฟลเดอร์ย่อย">${icon("search")}</button>
   </div>
   <div class="fx-tools">
     <div class="seg" id="fxView">
@@ -349,8 +351,8 @@ export function filesView(el, h) {
       <button class="icon-btn" data-q="prev" title="ไฟล์ก่อนหน้า" ${at > 0 ? "" : "disabled"}>${icon("back")}</button><button class="icon-btn" data-q="next" title="ไฟล์ถัดไป" ${at >= 0 && at < sibs.length - 1 ? "" : "disabled"}>${icon("forward")}</button>
       <button class="icon-btn" data-q="dl" title="ดาวน์โหลด">${icon("download")}</button><button class="icon-btn" data-q="x" title="ปิด">${icon("close")}</button></div>
       <div class="ql-body" id="qlBody"><div class="muted" id="qlMsg">กำลังโหลด…</div></div>`, true);
-    let url = null, alive = true;
-    const end = () => { alive = false; if (url) URL.revokeObjectURL(url); closeModal(); document.removeEventListener("keydown", key, true); };
+    let url = null, alive = true, release = null;
+    const end = () => { alive = false; if (url) URL.revokeObjectURL(url); release?.(); closeModal(); document.removeEventListener("keydown", key, true); };
     const step = (k) => { const n = sibs[at + k]; if (n) { end(); quick(n, dir); } };
     const key = (ev) => { if (ev.key === "Escape") end(); else if (ev.key === "ArrowLeft") step(-1); else if (ev.key === "ArrowRight") step(1); else return; ev.stopPropagation(); ev.preventDefault(); };
     document.addEventListener("keydown", key, true);
@@ -360,16 +362,60 @@ export function filesView(el, h) {
     if (!playable) return msg(`<span>${label}</span> — <span>เปิดดูบนหน้าเว็บไม่ได้ กดปุ่มดาวน์โหลดด้านบนแทน</span>`);
     if (isText && x.size > 2 * 1048576) return msg("ไฟล์ข้อความใหญ่เกิน 2 MB — กดปุ่มดาวน์โหลดด้านบนแทน");
     if (/^(heic|heif)$/.test(e)) return msg("เบราว์เซอร์เปิดรูป HEIC ไม่ได้ — กดปุ่มดาวน์โหลดด้านบนแทน");
+    const bad = () => msg("เบราว์เซอร์เล่นไฟล์ชนิดนี้ไม่ได้ — กดปุ่มดาวน์โหลดด้านบนแทน");
+    // วิดีโอ/เพลง: เล่นแบบสตรีม (ดึงทีละช่วง เริ่มเล่นทันที กรอได้) ถ้าทำไม่ได้จึงค่อยดึงทั้งไฟล์
+    if ((cls === "t-vid" || cls === "t-aud") && x.size > 0 && (await canStream(d))) {
+      if (!alive) return;
+      const s = streamUrl(d, pj(dir, x.name), x.size, MIME[e] || "");
+      release = s.release;
+      body.innerHTML = cls === "t-vid" ? `<video src="${s.url}" controls autoplay playsinline></video>` : `<div class="ql-none">${icon("music", "big")}<audio src="${s.url}" controls autoplay></audio></div>`;
+      const m = body.querySelector("video, audio");
+      const started = await new Promise((r) => { m.addEventListener("loadedmetadata", () => r(true), { once: true }); m.addEventListener("error", () => r(false), { once: true }); });
+      if (!alive) return;
+      if (started) { m.addEventListener("error", bad); return; }
+      // สตรีมไม่ขึ้น (เช่นเบราว์เซอร์ไม่ยอม): ถอยไปดึงทั้งไฟล์แบบเดิม
+      release(); release = null;
+      body.innerHTML = `<div class="muted" id="qlMsg">กำลังโหลด…</div>`;
+    }
     const bytes = await d.pull(pj(dir, x.name), (got) => { const m = b.querySelector("#qlMsg"); if (m) m.textContent = `${fmtSize(got)} / ${fmtSize(x.size)}`; });
     if (!alive) return;
     if (isText) { body.innerHTML = `<pre class="ql-text" data-noi18n></pre>`; body.firstChild.textContent = new TextDecoder().decode(bytes); return; }
     url = URL.createObjectURL(new Blob([bytes], { type: MIME[e] || "" }));
-    const bad = () => msg("เบราว์เซอร์เล่นไฟล์ชนิดนี้ไม่ได้ — กดปุ่มดาวน์โหลดด้านบนแทน");
     if (cls === "t-img") body.innerHTML = `<img src="${url}" alt="">`;
     else if (cls === "t-vid") body.innerHTML = `<video src="${url}" controls autoplay playsinline></video>`;
     else if (cls === "t-aud") body.innerHTML = `<div class="ql-none">${icon("music", "big")}<audio src="${url}" controls autoplay></audio></div>`;
     else body.innerHTML = `<iframe src="${url}" title="PDF"></iframe>`;
     body.querySelector("img, video, audio")?.addEventListener("error", bad);
+  });
+  // ---------- ค้นหาลึกลงไปในโฟลเดอร์ย่อยของโฟลเดอร์ที่เปิดอยู่ ----------
+  const deep = () => guard(async () => {
+    const word = $("#fxFind").value.trim();
+    if (!word) { $("#fxFind").focus(); return toast("พิมพ์คำที่จะค้นในช่องค้นหาก่อน"); }
+    const from = cwd;
+    const b = dialog(`<h3>ค้นหา “<span data-noi18n>${esc(word)}</span>”</h3><div class="small muted" data-noi18n>${esc(from)}</div><div class="fx-found" id="fxFound"><div class="muted">กำลังค้นหา…</div></div>
+      <div class="row end"><button data-x>ปิด</button></div>`);
+    b.querySelector("[data-x]").onclick = closeModal;
+    let found, more = false;
+    if (d.agent && d.sysinfo?.find) {
+      const r = await d.call("find", { path: from, q: word, max: 300 });
+      found = r.entries.map((x) => ({ name: x.name, dir: x.dir, size: x.size, mtime: Math.floor(x.mtime / 1000), parent: x.parent })); more = r.more;
+    } else {   // โหมด ADB หรือแอปรุ่นเก่า: ใช้คำสั่ง find ของเครื่อง (ได้เฉพาะชื่อและตำแหน่ง)
+      const out = await d.sh(`find ${q(from)} -iname ${q("*" + word + "*")} 2>/dev/null | head -n 300`);
+      found = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("/") && l !== from).map((l) => ({ name: base(l), dir: false, size: 0, mtime: 0, parent: parent(l), unknown: true }));
+      more = found.length >= 300;
+    }
+    const box = b.querySelector("#fxFound"); if (!box) return;
+    box.innerHTML = found.map((x, i) => { const [ic, cls] = kind(x); return `<a href="#" class="it row ${cls}" data-i="${i}"><div class="th">${icon(ic)}</div><div class="nm"><span data-noi18n>${esc(x.name)}</span><div class="small muted" data-noi18n>${esc(x.parent)}</div></div><div class="meta">${x.dir || x.unknown ? "" : fmtSize(x.size)}</div></a>`; }).join("")
+      || `<div class="muted">ไม่พบชื่อที่ตรงกัน</div>`;
+    if (more) box.insertAdjacentHTML("beforeend", `<div class="small muted">แสดงเฉพาะ 300 รายการแรก — พิมพ์คำให้เจาะจงขึ้น</div>`);
+    box.onclick = (e) => {
+      const a = e.target.closest("[data-i]"); if (!a) return;
+      e.preventDefault();
+      const x = found[+a.dataset.i];
+      closeModal(); $("#fxFind").value = ""; filter = "";
+      if (x.dir) return nav(pj(x.parent, x.name));
+      nav(x.parent).then(() => { const hit = cur()?.ents.find((y) => y.name === x.name); if (hit) hit.dir ? nav(pj(x.parent, x.name)) : quick(hit); });
+    };
   });
   const open = (x, ci = active) => { if (x.dir) nav(pj(cols[ci].path, x.name)); else quick(x, cols[ci].path); };
 
@@ -486,6 +532,8 @@ export function filesView(el, h) {
   $("#fxRe").onclick = refresh; $("#fxMk").onclick = mk; $("#fxNew").onclick = newFile; $("#fxPaste").onclick = paste;
   $("#fxPick").onclick = () => { picking = !picking; if (!picking) sel.clear(); render(); };
   $("#fxFind").oninput = (e) => { filter = e.target.value.trim(); render(); };
+  $("#fxFind").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); deep(); } };
+  $("#fxDeep").onclick = () => deep();
   $("#fxSort").onchange = (e) => { sortBy = e.target.value; store("sort", sortBy + ":" + sortDir); render(); };
   $("#fxDir").onclick = () => { sortDir = -sortDir; store("sort", sortBy + ":" + sortDir); render(); };
   $("#fxHid").onchange = (e) => { hidden = e.target.checked; store("hidden", hidden ? "1" : "0"); render(); };
@@ -521,5 +569,12 @@ export function filesView(el, h) {
     transfer(drag.names, drag.dir, pj(cols[Number(t.dataset.c)].path, t.dataset.n), true);
   };
 
-  nav(cwd, false);
+  // หน้าหลักฝากชื่อไฟล์ไว้ (คลิกรูปในแกดเจ็ต): เปิดโฟลเดอร์แล้วเปิดไฟล์นั้นดูทันที
+  nav(cwd, false).then(() => {
+    const n = sessionStorage.getItem("droidweb.openfile");
+    if (!n) return;
+    sessionStorage.removeItem("droidweb.openfile");
+    const hit = cur()?.ents.find((y) => y.name === n);
+    if (hit && !hit.dir) quick(hit);
+  });
 }

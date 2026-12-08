@@ -678,6 +678,23 @@ export const DICT = {
   "ยังไม่มีรูปในโฟลเดอร์กล้อง": "No pictures in the camera folder yet",
   "โฟลเดอร์ Download ว่าง": "The Download folder is empty",
   "ดาวน์โหลดมาที่เครื่องนี้": "Download to this computer",
+  // ----- สตรีม / ค้นหา / ข้อความ -----
+  "กรองชื่อ · Enter = ค้นในโฟลเดอร์ย่อย": "Filter names · Enter = search subfolders",
+  "ค้นในโฟลเดอร์ย่อย": "Search subfolders",
+  "พิมพ์คำที่จะค้นในช่องค้นหาก่อน": "Type what to look for in the search box first",
+  "ค้นหา “": "Search “",
+  "”": "”",
+  "ไม่พบชื่อที่ตรงกัน": "No matching names",
+  "แสดงเฉพาะ 300 รายการแรก — พิมพ์คำให้เจาะจงขึ้น": "Showing the first 300 only — use a more specific word",
+  "ข้อความ ↔ มือถือ": "Text ↔ phone",
+  "พิมพ์หรือวางข้อความ / ลิงก์ ที่จะส่งไปมือถือ": "Type or paste text / a link to send to the phone",
+  "ส่งไปคลิปบอร์ดมือถือ": "Send to phone clipboard",
+  "ส่งแล้ว — วางบนมือถือได้เลย": "Sent — paste it on the phone",
+  "ล้างรายการ": "Clear list",
+  "รับจากมือถือ: เลือกข้อความหรือลิงก์ กด “แชร์” แล้วเลือก “ส่งไป PC (DroidWeb)”": "From the phone: select text or a link, tap “Share”, then choose “Send to PC (DroidWeb)”",
+  "แอปมือถือมีรุ่นใหม่": "Phone app update available",
+  "ดูและควบคุมหน้าจอมือถือผ่าน ADB": "View and control the phone screen over ADB",
+  "คลิก = แตะ · ลาก = ปัด": "Click = tap · drag = swipe",
 };
 
 // ข้อความที่มีค่าแทรก: [regex บนข้อความไทย (หลัง normalize ช่องว่าง), ข้อความอังกฤษ ($1, $2 …)]

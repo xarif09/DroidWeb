@@ -35,6 +35,15 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Ui.Row filesRow, touchRow, notifyRow;
     private LinearLayout home, adv;
     private boolean hasUpdate, asking, scanFromManager, notifyAsked;
+    private android.widget.Switch adbSwitch;
+    private TextView adbNote;
+    /** สวิตช์ ADB: สั่งงานผ่าน PairService (เปิด Wireless debugging เอง ต่อ adbd แล้วเปิด/ปิดพอร์ต 5555) */
+    private final android.widget.CompoundButton.OnCheckedChangeListener adbToggle = (b, on) -> {
+        if (!askNotifications()) { showAdb(); return; }
+        adbSwitch.setEnabled(false);
+        adbNote.setText(on ? L.t("กำลังเปิด…", "Turning on…") : L.t("กำลังปิด…", "Turning off…"));
+        PairService.send(this, on ? PairService.ACTION_ENABLE : PairService.ACTION_DISABLE);
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -111,7 +120,16 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         // ---------- 4. ขั้นสูง ----------
         LinearLayout more = ui.card(L.t("ขั้นสูง", "Advanced"),
                 L.t("สำหรับนักพัฒนา: เปิด ADB ผ่าน Wi-Fi โดยไม่ใช้สาย การใช้งานทั่วไปไม่ต้องใช้", "For developers: turn on ADB over Wi-Fi without a cable. Not needed for normal use."));
-        more.addView(ui.plain(L.t("ADB ผ่าน Wi-Fi", "ADB over Wi-Fi"), v -> showMode(true)));
+        adbSwitch = new android.widget.Switch(this);
+        adbSwitch.setText(L.t("ADB ผ่าน Wi-Fi", "ADB over Wi-Fi"));
+        adbSwitch.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        adbSwitch.setTextColor(ui.text);
+        adbSwitch.setPadding(0, ui.dp(10), 0, ui.dp(2));
+        adbSwitch.setOnCheckedChangeListener(adbToggle);
+        more.addView(adbSwitch);
+        adbNote = ui.note("");
+        more.addView(adbNote);
+        more.addView(ui.plain(L.t("จับคู่ครั้งแรก และรายละเอียด", "First-time pairing and details"), v -> showMode(true)));
         home.addView(more);
 
         // ---------- หน้า ADB ผ่าน Wi-Fi ----------
@@ -389,6 +407,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         status.setText(PairService.getLastStatus());
         String ip = PairService.wifiIp();
         address.setText(ip == null ? L.t("ยังไม่ได้ต่อ Wi-Fi", "Not connected to Wi-Fi") : L.t("IP ของเครื่องนี้: ", "This phone's IP: ") + ip);
+        showAdb();
         if (pendingScan) { pendingScan = false; scanFromManager = true; scanQr(); }
     }
 
@@ -402,6 +421,30 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     @Override
     public void onStatus(String text, boolean done) {
         status.setText(text);
+        if (done) { adbNote.setText(text); adbSwitch.postDelayed(this::showAdb, 1500); }   // adbd เริ่มใหม่ครู่หนึ่งหลังสลับ
+    }
+
+    /** สถานะสวิตช์ ADB: มีให้กดเมื่อแอปได้สิทธิ์แล้ว (หลังจับคู่ครั้งแรก) และติ๊กตามพอร์ต 5555 ที่เปิดอยู่จริง */
+    private void showAdb() {
+        boolean can = Adb.canSwitch(this);
+        adbSwitch.setVisibility(can ? View.VISIBLE : View.GONE);
+        if (!can) {
+            adbNote.setText(L.t("จับคู่ครั้งแรกหนึ่งครั้ง จากนั้นจะมีสวิตช์เปิด/ปิดตรงนี้ ไม่ต้องเข้าการตั้งค่าของ Android อีก",
+                    "Pair once. After that a switch appears here, with no more trips to Android settings."));
+            return;
+        }
+        new Thread(() -> {
+            final boolean open = Adb.portOpen();
+            runOnUiThread(() -> {
+                adbSwitch.setOnCheckedChangeListener(null);
+                adbSwitch.setChecked(open);
+                adbSwitch.setOnCheckedChangeListener(adbToggle);
+                adbSwitch.setEnabled(true);
+                String ip = PairService.wifiIp();
+                adbNote.setText(open ? L.t("เปิดอยู่ที่ ", "On at ") + (ip == null ? "?" : ip) + ":" + PairService.TCP_PORT
+                        : L.t("ปิดอยู่", "Off"));
+            });
+        }).start();
     }
 
     private void startPairing() {

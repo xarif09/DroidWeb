@@ -301,6 +301,7 @@ VIEWS.settings = (el) => {
     <div class="opt"><div><b>แอปบนมือถือ</b><div class="small muted">อัปเดตในแอป: ตั้งค่า → เกี่ยวกับแอป → ตรวจหาอัปเดต</div></div><span>${app ? `<span data-noi18n>v${esc(app)}</span>` : '<span class="muted">ยังไม่ได้เชื่อมต่อ</span>'}</span></div>
     <div class="row" style="margin-top:14px"><a class="btn ghost" href="${HELPER_APK}">ดาวน์โหลดแอปมือถือ (.apk)</a><a class="btn ghost" href="https://github.com/xarif09/DroidWeb" target="_blank" rel="noopener">ซอร์สโค้ด</a></div></div>`;
   $("#lang").querySelectorAll("button").forEach((b) => (b.onclick = () => b.dataset.l !== getLang() && setLang(b.dataset.l)));
+  appUpdateNote(S.dev).then((t) => { if (t && S.view === "settings" && el.isConnected) el.querySelector(".card:last-child .row").insertAdjacentHTML("beforebegin", `<p class="small" style="margin-top:8px">${t}</p>`); });
 };
 
 // ---------- ขั้นสูง (ADB): USB / เครือข่ายเดียวกัน ----------
@@ -519,6 +520,28 @@ npm start</pre>
   $("#tcpoff").onclick = (e) => confirm("ปิด ADB ผ่าน Wi-Fi ของเครื่องนี้? (การเชื่อมต่อ Wi-Fi จะหลุด)") && guard(async () => { await S.dev.adb.tcpip.disable().catch(() => {}); toast("ปิดโหมด Wi-Fi แล้ว"); }, e.target);
 };
 
+// ---------- รุ่นล่าสุดของแอปมือถือ ----------
+/** เลข build ล่าสุดของแอป (จากชื่อ release "DroidWeb Helper 0.1.N") — คืน 0 เมื่อถามไม่ได้ */
+let latestAppP = null;
+function latestApp() {
+  return (latestAppP ??= (async () => {
+    try {
+      const c = sessionStorage.getItem("droidweb.latestapp");
+      if (c) return +c;
+      const r = await fetch("https://api.github.com/repos/xarif09/DroidWeb/releases/tags/helper-latest", { headers: { Accept: "application/vnd.github+json" } });
+      const n = +(/0\.1\.(\d+)/.exec((await r.json()).name || "") || [])[1] || 0;
+      if (n) sessionStorage.setItem("droidweb.latestapp", String(n));
+      return n;
+    } catch { return 0; }
+  })());
+}
+/** ข้อความ "มีรุ่นใหม่" ถ้าแอปที่เชื่อมอยู่เก่ากว่ารุ่นล่าสุด ไม่งั้นคืน "" */
+async function appUpdateNote(d) {
+  const mine = +(/^0\.1\.(\d+)$/.exec(d?.sysinfo?.app || "") || [])[1] || 0;
+  const latest = mine ? await latestApp() : 0;
+  return latest > mine ? `<span class="tag warn">แอปมือถือมีรุ่นใหม่</span> <span data-noi18n>v0.1.${latest}</span> — <span>อัปเดตในแอป: ตั้งค่า → เกี่ยวกับแอป → ตรวจหาอัปเดต</span>` : "";
+}
+
 // ---------- หน้าหลัก: แกดเจ็ต ----------
 const HOME_TILES = [
   ["files", "/sdcard", "ไฟล์", "folder", "#f0b429"], ["files", "/sdcard/DCIM/Camera", "รูปถ่าย", "image", "#1e8e3e"],
@@ -554,16 +577,20 @@ VIEWS.overview = async (el) => {
   if (needDev(el)) return;
   const d = S.dev;
   const tiles = HOME_TILES.filter(([v]) => !(IN_APP && v === "screen"));
-  el.innerHTML = `<div class="home">
-    <section class="hw hw-dev" id="hDev"><div class="muted">กำลังอ่าน…</div></section>
+  el.innerHTML = `<div class="home"><div class="hcol hcol-r">
     <section class="hw hw-tiles">${tiles.map(([v, p, label, ic, color]) => `<a href="#" class="ht" data-v="${v}" data-p="${p}"><span class="ht-ic" style="--c:${color}">${icon(ic)}</span><span>${label}</span></a>`).join("")}</section>
+    <section class="hw hw-photos"><h3>รูปและวิดีโอล่าสุด <a href="#" class="hmore" data-v="files" data-p="/sdcard/DCIM/Camera">ดูทั้งหมด</a></h3><div class="hph" id="hPh"><span class="muted small">กำลังอ่าน…</span></div></section>
+    </div><div class="hcol hcol-l">
+    <section class="hw hw-dev" id="hDev"><div class="muted">กำลังอ่าน…</div></section>
     ${IN_APP ? "" : `<section class="hw hw-send" id="hSend"><h3>ส่งไฟล์เข้ามือถือ</h3>
       <label class="hdrop" id="hDrop">${icon("upload")}<span>ลากไฟล์มาวาง หรือคลิกเพื่อเลือก</span><span class="small muted" id="hSendSt">เก็บที่โฟลเดอร์ Download</span><input type="file" id="hPick" multiple hidden></label></section>`}
-    <section class="hw hw-photos"><h3>รูปและวิดีโอล่าสุด <a href="#" class="hmore" data-v="files" data-p="/sdcard/DCIM/Camera">ดูทั้งหมด</a></h3><div class="hph" id="hPh"><span class="muted small">กำลังอ่าน…</span></div></section>
+    ${d.agent && d.sysinfo?.clip ? `<section class="hw hw-text"><h3>ข้อความ ↔ มือถือ</h3>
+      <div class="htx"><textarea id="hTxt" rows="2" placeholder="พิมพ์หรือวางข้อความ / ลิงก์ ที่จะส่งไปมือถือ"></textarea><button id="hTxtGo" class="sm">ส่งไปคลิปบอร์ดมือถือ</button></div>
+      <div id="hInbox"></div></section>` : ""}
     <section class="hw hw-dl"><h3>ดาวน์โหลดล่าสุด <a href="#" class="hmore" data-v="files" data-p="/sdcard/Download">ดูทั้งหมด</a></h3><div id="hDl"><span class="muted small">กำลังอ่าน…</span></div></section>
-  </div>`;
-  const open = (v, p) => { if (p) sessionStorage.setItem("droidweb.cwd", p); go(v); };
-  el.querySelector(".home").onclick = (e) => { const a = e.target.closest("[data-v]"); if (a) { e.preventDefault(); open(a.dataset.v, a.dataset.p); } };
+  </div></div>`;
+  const open = (v, p, f) => { if (p) sessionStorage.setItem("droidweb.cwd", p); if (f) sessionStorage.setItem("droidweb.openfile", f); go(v); };
+  el.querySelector(".home").onclick = (e) => { const a = e.target.closest("[data-v]"); if (a) { e.preventDefault(); open(a.dataset.v, a.dataset.p, a.dataset.f); } };
   const alive = () => S.dev === d && S.view === "overview" && el.isConnected;
 
   // --- เครื่อง ---
@@ -576,6 +603,7 @@ VIEWS.overview = async (el) => {
       ${i.total ? meter("พื้นที่เก็บข้อมูล", `ว่าง ${fmtSize(i.free)} จาก ${fmtSize(i.total)}`, used * 100 / i.total, used / i.total > 0.9) : ""}
       ${i.files ? "" : `<p class="small"><span class="tag warn">ยังดูไฟล์ไม่ได้</span> ในแอปบนมือถือ: ตั้งค่า → สิทธิ์ของแอป → ไฟล์ → อนุญาต</p>`}
       ${d.agent ? "" : `<div class="row hdev-act"><button id="b-ss" class="ghost sm">บันทึกภาพหน้าจอ</button><button id="b-reboot" class="ghost sm">รีบูต</button><button id="b-root" class="ghost sm" title="ใช้ได้กับ emulator image แบบ Google APIs">adb root</button></div>`}`;
+    appUpdateNote(d).then((t) => { if (t && alive()) $("#hDev").insertAdjacentHTML("beforeend", `<p class="small">${t}</p>`); });
     if (d.agent) return;
     $("#b-root").onclick = (e) => guard(async () => toast((await d.adb.createSocketAndWait("root:")).trim() || "ส่งคำสั่ง root แล้ว รอเครื่องเชื่อมต่อใหม่"), e.target);
     $("#b-reboot").onclick = (e) => confirm("รีบูตเครื่อง?") && guard(() => d.adb.power.reboot(), e.target);
@@ -586,7 +614,7 @@ VIEWS.overview = async (el) => {
   (async () => {
     const list = await recentIn(d, "/sdcard/DCIM/Camera", /\.(jpe?g|png|webp|heic|heif|gif|mp4|mov|mkv|3gp)$/i, 12);
     if (!alive()) return;
-    $("#hPh").innerHTML = list.map((f) => `<a href="#" class="hp" data-v="files" data-p="/sdcard/DCIM/Camera" title="${esc(f.name)}" data-k="${esc(f.path)}|${f.mtime}">${icon(/\.(mp4|mov|mkv|3gp)$/i.test(f.name) ? "movie" : "image")}</a>`).join("") || `<span class="muted small">ยังไม่มีรูปในโฟลเดอร์กล้อง</span>`;
+    $("#hPh").innerHTML = list.map((f) => `<a href="#" class="hp" data-v="files" data-p="/sdcard/DCIM/Camera" data-f="${esc(f.name)}" title="${esc(f.name)}" data-k="${esc(f.path)}|${f.mtime}">${icon(/\.(mp4|mov|mkv|3gp)$/i.test(f.name) ? "movie" : "image")}</a>`).join("") || `<span class="muted small">ยังไม่มีรูปในโฟลเดอร์กล้อง</span>`;
     if (!d.agent) return;
     for (const a of [...$("#hPh").querySelectorAll(".hp")]) {
       if (!alive()) return;
@@ -610,6 +638,34 @@ VIEWS.overview = async (el) => {
     };
   };
   loadDl();
+
+  // --- ข้อความ: PC -> คลิปบอร์ดมือถือ, และข้อความที่กด "แชร์" มาจากมือถือ ---
+  if ($("#hTxtGo")) {
+    $("#hTxtGo").onclick = (e) => guard(async () => {
+      const t = $("#hTxt").value;
+      if (!t.trim()) return $("#hTxt").focus();
+      await d.call("clipset", { text: t });
+      $("#hTxt").value = ""; toast("ส่งแล้ว — วางบนมือถือได้เลย", "ok");
+    }, e.target);
+    let seen = "";
+    const inbox = async () => {
+      let items;
+      try { items = (await d.call("inbox")).items || []; } catch { return; }
+      const key = JSON.stringify(items);
+      if (!alive() || key === seen) return;
+      seen = key;
+      $("#hInbox").innerHTML = items.length ? items.slice(0, 5).map((m, i) => `<div class="hmsg"><span class="nm" data-noi18n>${esc(m.text)}</span><button class="ghost sm" data-c="${i}">คัดลอก</button></div>`).join("") + `<a href="#" class="small" id="hInboxClr">ล้างรายการ</a>`
+        : `<div class="small muted">รับจากมือถือ: เลือกข้อความหรือลิงก์ กด “แชร์” แล้วเลือก “ส่งไป PC (DroidWeb)”</div>`;
+      $("#hInbox").onclick = (e) => {
+        if (e.target.id === "hInboxClr") { e.preventDefault(); e.stopPropagation(); return guard(async () => { await d.call("inboxclear"); inbox(); }); }
+        const b = e.target.closest("[data-c]"); if (!b) return;
+        guard(async () => { await navigator.clipboard.writeText(items[+b.dataset.c].text); toast("คัดลอกแล้ว", "ok"); });
+      };
+    };
+    inbox();
+    const t = setInterval(inbox, 5000);
+    S.stoppers.push(() => clearInterval(t));
+  }
 
   // --- ส่งไฟล์เข้ามือถือ ---
   const drop = $("#hDrop");
@@ -699,27 +755,20 @@ function screenApp(el) {
 VIEWS.screen = (el) => {
   if (S.dev?.agent) return screenApp(el);
   if (needAdb(el, "ดูหน้าจอ")) return;
-  el.innerHTML = `<h2>หน้าจอ & Layout</h2>
-  <div class="screen-wrap">
-    <div class="screen-col">
-      <div class="row">
-        <label><input type="checkbox" id="auto" checked> รีเฟรชอัตโนมัติ</label>
-        <button class="ghost" data-key="4">◁ Back</button><button class="ghost" data-key="3">○ Home</button>
-        <button class="ghost" data-key="187">▢ Recents</button><button class="ghost" data-key="26">Power</button>
-        <button class="ghost" data-key="24">Vol+</button><button class="ghost" data-key="25">Vol−</button>
-      </div>
-      <div class="row"><input id="txt" placeholder="พิมพ์ข้อความส่งเข้ามือถือ (ภาษาอังกฤษ)" style="flex:1"><button id="send">ส่ง</button></div>
-      <div class="screen"><img id="scr" alt=""><canvas id="ov"></canvas></div>
-      <p class="muted small">คลิก = แตะ · ลาก = ปัด · ภาพมาจาก <code>screencap</code> (ช้ากว่า scrcpy แต่ไม่ต้องติดตั้งอะไร)</p>
+  el.innerHTML = `${head("หน้าจอ", "ดูและควบคุมหน้าจอมือถือผ่าน ADB")}
+  <div class="screen-col">
+    <div class="row">
+      <label><input type="checkbox" id="auto" checked> รีเฟรชอัตโนมัติ</label>
+      <button class="ghost" data-key="4">◁ Back</button><button class="ghost" data-key="3">○ Home</button>
+      <button class="ghost" data-key="187">▢ Recents</button><button class="ghost" data-key="26">Power</button>
+      <button class="ghost" data-key="24">Vol+</button><button class="ghost" data-key="25">Vol−</button>
     </div>
-    <div class="screen-side card">
-      <div class="row"><h3 style="margin:0;flex:1">Layout (uiautomator dump)</h3><button id="dump">Dump</button></div>
-      <input id="nf" placeholder="กรอง text / resource-id / class">
-      <div id="nodes" class="nodes muted small">กด Dump เพื่ออ่านโครงสร้างหน้าจอปัจจุบัน — ใช้หาข้อความ/resource-id ไปค้นต่อใน jadx</div>
-    </div>
+    <div class="row"><input id="txt" placeholder="พิมพ์ข้อความส่งเข้ามือถือ (ภาษาอังกฤษ)" style="flex:1"><button id="send">ส่ง</button></div>
+    <div class="screen"><img id="scr" alt=""><canvas id="ov"></canvas></div>
+    <p class="muted small">คลิก = แตะ · ลาก = ปัด</p>
   </div>`;
   const d = S.dev, img = $("#scr"), cv = $("#ov");
-  let alive = true, nat = { w: 1, h: 1 }, nodes = [];
+  let alive = true, nat = { w: 1, h: 1 };
   S.stoppers.push(() => (alive = false));
   const shot = async () => {
     const b = await d.exec("screencap -p");
@@ -746,42 +795,6 @@ VIEWS.screen = (el) => {
     if (!t) return;
     await d.sh(`input text ${q(t.replace(/ /g, "%s"))}`);
     $("#txt").value = "";
-  }, e.target);
-  const drawBox = (n) => {
-    cv.width = img.clientWidth; cv.height = img.clientHeight;
-    const c = cv.getContext("2d"); c.clearRect(0, 0, cv.width, cv.height);
-    if (!n) return;
-    const sx = cv.width / nat.w, sy = cv.height / nat.h;
-    c.strokeStyle = "#ff3b6b"; c.lineWidth = 2;
-    c.strokeRect(n.b[0] * sx, n.b[1] * sy, (n.b[2] - n.b[0]) * sx, (n.b[3] - n.b[1]) * sy);
-  };
-  const renderNodes = () => {
-    const f = $("#nf").value.toLowerCase();
-    const list = nodes.filter((n) => !f || (n.text + n.id + n.cls + n.desc).toLowerCase().includes(f));
-    $("#nodes").innerHTML = list.slice(0, 400).map((n, i) => `<div class="node" data-i="${nodes.indexOf(n)}" style="padding-left:${n.depth * 8}px">
-      <b>${esc(n.cls.split(".").pop())}</b> ${n.id ? `<code>${esc(n.id.split("/").pop())}</code>` : ""} ${n.text ? `“${esc(n.text)}”` : ""} ${n.desc ? `<i>${esc(n.desc)}</i>` : ""}${n.click ? ' <span class="tag">click</span>' : ""}</div>`).join("") || "ไม่พบ";
-    $("#nodes").querySelectorAll(".node").forEach((x) => {
-      x.onmouseenter = () => drawBox(nodes[+x.dataset.i]);
-      x.onmouseleave = () => drawBox(null);
-      x.onclick = () => { const n = nodes[+x.dataset.i]; navigator.clipboard?.writeText(n.id || n.text || n.cls); toast("คัดลอก: " + (n.id || n.text || n.cls)); };
-    });
-  };
-  $("#nf").oninput = renderNodes;
-  $("#dump").onclick = (e) => guard(async () => {
-    const out = await d.sh("uiautomator dump /sdcard/window_dump.xml >/dev/null && cat /sdcard/window_dump.xml");
-    const xml = new DOMParser().parseFromString(out.slice(out.indexOf("<?xml")), "text/xml");
-    nodes = [];
-    const walk = (node, depth) => {
-      for (const c of node.children) {
-        if (c.tagName === "node") {
-          const b = (c.getAttribute("bounds").match(/\d+/g) || [0, 0, 0, 0]).map(Number);
-          nodes.push({ depth, b, text: c.getAttribute("text") || "", id: c.getAttribute("resource-id") || "", cls: c.getAttribute("class") || "", desc: c.getAttribute("content-desc") || "", click: c.getAttribute("clickable") === "true", pkg: c.getAttribute("package") });
-        }
-        walk(c, depth + 1);
-      }
-    };
-    walk(xml.documentElement, 0);
-    renderNodes();
   }, e.target);
 };
 

@@ -55,7 +55,13 @@ final class Agent {
                 case "cp": reply(copy(new File(req.getString("from")), new File(req.getString("to")))); finish(); break;
                 case "du": { long[] t = new long[2]; measure(new File(req.getString("path")), t); reply(ok().put("size", t[0]).put("files", t[1])); finish(); break; }
                 case "thumb": reply(thumb(new File(req.getString("path")), req.optInt("px", 256))); finish(); break;
-                case "read": read(new File(req.getString("path"))); break;
+                case "read": read(new File(req.getString("path")), req.optLong("off", 0), req.optLong("len", -1)); break;
+                case "find": reply(find(new File(req.getString("path")), req.getString("q"), req.optInt("max", 300))); finish(); break;
+                case "clipset":   // ข้อความจาก PC -> คลิปบอร์ดของมือถือ
+                    ctx.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("DroidWeb", req.getString("text")));
+                    reply(ok()); finish(); break;
+                case "inbox": reply(ok().put("items", ShareActivity.list(ctx))); finish(); break;   // ข้อความที่ผู้ใช้กดแชร์มาจากมือถือ
+                case "inboxclear": ShareActivity.clear(ctx); reply(ok()); finish(); break;
                 case "sh": sh(req.getString("cmd")); break;
                 case "write": beginWrite(new File(req.getString("path"))); break;
                 case "screen": screen(); break;
@@ -190,6 +196,7 @@ final class Agent {
         } catch (Throwable ignored) {}
         o.put("storageAccess", Environment.isExternalStorageManager());
         o.put("touch", InputService.instance != null).put("screenOn", ScreenService.active());
+        o.put("range", true).put("find", true).put("clip", true);   // ความสามารถที่หน้าเว็บตรวจก่อนใช้ (แอปรุ่นเก่าไม่มี)
         return o;
     }
 
@@ -206,10 +213,46 @@ final class Agent {
         return ok().put("entries", arr);
     }
 
-    private void read(File f) {
-        try (InputStream in = new FileInputStream(f)) {
-            reply(ok().put("size", f.length()));
-            pump(in);
+    /** ค้นชื่อไฟล์/โฟลเดอร์ลึกลงไปในโฟลเดอร์ย่อย (ไม่สนตัวพิมพ์เล็กใหญ่) หยุดเมื่อครบ max หรือเกิน 15 วินาที */
+    private JSONObject find(File root, String q, int max) throws Exception {
+        if (root.listFiles() == null) return fail(why(root));
+        String needle = q.toLowerCase();
+        JSONArray out = new JSONArray();
+        java.util.ArrayDeque<File> todo = new java.util.ArrayDeque<>();
+        todo.add(root);
+        long end = System.currentTimeMillis() + 15000;
+        boolean more = false;
+        while (!todo.isEmpty() && !closed) {
+            if (System.currentTimeMillis() > end) { more = true; break; }
+            File[] list = todo.poll().listFiles();
+            if (list == null) continue;
+            for (File f : list) {
+                boolean d = f.isDirectory();
+                if (d) todo.add(f);
+                if (!f.getName().toLowerCase().contains(needle)) continue;
+                if (out.length() >= max) { more = true; break; }
+                out.put(new JSONObject().put("name", f.getName()).put("dir", d).put("size", d ? 0 : f.length()).put("mtime", f.lastModified())
+                        .put("parent", f.getParent()));
+            }
+            if (more) break;
+        }
+        return ok().put("entries", out).put("more", more);
+    }
+
+    /** ส่งไฟล์ทั้งไฟล์ หรือเฉพาะช่วง off..off+len (ใช้เล่นวิดีโอ/เพลงแบบสตรีมและกรอไปมา) */
+    private void read(File f, long off, long len) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(f, "r")) {
+            long size = raf.length();
+            reply(ok().put("size", size).put("range", true));
+            long left = len < 0 ? Long.MAX_VALUE : len;
+            if (off > 0) raf.seek(Math.min(off, size));
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while (!closed && left > 0 && (n = raf.read(buf, 0, (int) Math.min(buf.length, left))) > 0) {
+                while (!closed && ws.queueSize() > 4L * 1024 * 1024) Thread.sleep(10);
+                if (!ws.send(ByteString.of(buf, 0, n))) break;
+                left -= n;
+            }
             reply(new JSONObject().put("done", true));
         } catch (Throwable e) {
             reply(fail(f.canRead() ? String.valueOf(e.getMessage()) : why(f)));

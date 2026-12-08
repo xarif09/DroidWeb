@@ -38,6 +38,7 @@ public class PairService extends Service {
     public static final String ACTION_PAIR = "pair";       // เริ่มรอหน้าจับคู่
     public static final String ACTION_REPLY = "reply";     // ได้รหัสจากการแจ้งเตือน
     public static final String ACTION_ENABLE = "enable";   // เคยจับคู่แล้ว: เปิดพอร์ต 5555 เลย
+    public static final String ACTION_DISABLE = "disable"; // ปิดพอร์ต 5555 และ Wireless debugging
     public static final String ACTION_STOP = "stop";
     private static final String KEY_CODE = "code";
     private static final String CHANNEL = "pairing";
@@ -78,6 +79,9 @@ public class PairService extends Service {
         } else if (ACTION_ENABLE.equals(action)) {
             startForegroundCompat(note(L.t("กำลังเปิด ADB ผ่าน Wi-Fi…", "Enabling ADB over Wi-Fi…"), "", false));
             worker.execute(() -> enable());
+        } else if (ACTION_DISABLE.equals(action)) {
+            startForegroundCompat(note(L.t("กำลังปิด ADB ผ่าน Wi-Fi…", "Turning ADB over Wi-Fi off…"), "", false));
+            worker.execute(() -> disable());
         }
         return START_NOT_STICKY;
     }
@@ -116,14 +120,9 @@ public class PairService extends Service {
     // ---------- ขั้นที่ 3: เชื่อมต่อ แล้วสั่งเปิดพอร์ต 5555 ----------
     private void enable() {
         try {
-            status(L.t("กำลังหาพอร์ตของ Wireless debugging…", "Looking for the Wireless debugging port…"), false);
-            int port = findConnectPort();
-            if (port <= 0) throw new Exception(L.t("ไม่พบ Wireless debugging — เปิดสวิตช์ “การแก้ไขข้อบกพร่องแบบไร้สาย” ก่อน", "Wireless debugging not found — turn it on first"));
-            status(L.t("กำลังเชื่อมต่อ…", "Connecting…"), false);
-            AdbManager adb = AdbManager.get(this);
-            try { adb.disconnect(); } catch (Throwable ignored) {}
-            adb.setTimeout(10, TimeUnit.SECONDS);
-            if (!adb.connect("127.0.0.1", port) && !adb.isConnected()) throw new Exception(L.t("เชื่อมต่อไม่ได้", "Could not connect"));
+            AdbManager adb = connectLocal();
+            // ให้สิทธิ์แก้ค่าระบบกับแอปนี้เอง (ครั้งเดียว): ครั้งต่อไปสวิตช์ในแอปเปิด/ปิดได้โดยไม่ต้องเข้าการตั้งค่า
+            if (!Adb.canSwitch(this)) run(adb, "shell:" + Adb.GRANT);
             status(L.t("กำลังเปิดพอร์ต 5555…", "Opening port 5555…"), false);
             try (AdbStream stream = adb.openStream("tcpip:" + TCP_PORT)) {
                 // adbd ตอบ "restarting in TCP mode port: 5555" แล้วเริ่มใหม่ จึงอ่านเท่าที่ได้แล้วปล่อย
@@ -132,12 +131,54 @@ public class PairService extends Service {
             try { adb.disconnect(); } catch (Throwable ignored) {}
             String ip = wifiIp();
             String where = (ip == null ? "?" : ip) + ":" + TCP_PORT;
-            done(L.t("เปิด ADB ผ่าน Wi-Fi แล้วที่ ", "ADB over Wi-Fi is on at ") + where
+            done(L.t("เปิด ADB ผ่าน Wi-Fi แล้ว", "ADB over Wi-Fi is on"), L.t("เปิด ADB ผ่าน Wi-Fi แล้วที่ ", "ADB over Wi-Fi is on at ") + where
                     + L.t("\nกลับไปที่ DroidWeb บน PC แล้วกดสแกนเครือข่าย", "\nGo back to DroidWeb on the PC and scan the network"));
         } catch (Throwable e) {
             String m = msg(e);
             if (e.getClass().getSimpleName().contains("PairingRequired")) m = L.t("เครื่องนี้ยังไม่เคยจับคู่กับแอปนี้ — กด “จับคู่” ก่อน", "This phone is not paired with this app yet — pair first");
             fail(L.t("เปิด ADB ไม่สำเร็จ: ", "Could not enable ADB: ") + m, false);
+        }
+    }
+
+    /** ต่อกับ adbd ของเครื่องนี้ผ่าน Wireless debugging (เปิดสวิตช์ให้เองถ้าแอปมีสิทธิ์) */
+    private AdbManager connectLocal() throws Exception {
+        if (Adb.canSwitch(this) && !Adb.wirelessOn(this)) {
+            status(L.t("กำลังเปิด Wireless debugging…", "Turning Wireless debugging on…"), false);
+            Adb.setWireless(this, true);
+        }
+        status(L.t("กำลังหาพอร์ตของ Wireless debugging…", "Looking for the Wireless debugging port…"), false);
+        int port = findConnectPort();
+        if (port <= 0) throw new Exception(Adb.canSwitch(this)
+                ? L.t("เปิด Wireless debugging ไม่ได้ — ต้องต่อ Wi-Fi ก่อน", "Could not turn Wireless debugging on — connect to Wi-Fi first")
+                : L.t("ไม่พบ Wireless debugging — เปิดสวิตช์ “การแก้ไขข้อบกพร่องแบบไร้สาย” ก่อน", "Wireless debugging not found — turn it on first"));
+        status(L.t("กำลังเชื่อมต่อ…", "Connecting…"), false);
+        AdbManager adb = AdbManager.get(this);
+        try { adb.disconnect(); } catch (Throwable ignored) {}
+        adb.setTimeout(10, TimeUnit.SECONDS);
+        if (!adb.connect("127.0.0.1", port) && !adb.isConnected()) throw new Exception(L.t("เชื่อมต่อไม่ได้", "Could not connect"));
+        return adb;
+    }
+
+    /** ส่งคำสั่งหนึ่งรายการให้ adbd แล้วอ่านคำตอบจนจบ (ไม่สนผล) */
+    private static void run(AdbManager adb, String service) {
+        try (AdbStream stream = adb.openStream(service)) {
+            InputStream in = stream.openInputStream();
+            byte[] buf = new byte[256];
+            for (int i = 0; i < 64 && in.read(buf) > 0; i++) { /* อ่านทิ้ง */ }
+        } catch (Throwable ignored) {}
+    }
+
+    // ---------- ปิด: สั่ง adbd เลิกรับที่พอร์ต 5555 แล้วปิด Wireless debugging ----------
+    private void disable() {
+        try {
+            AdbManager adb = connectLocal();
+            status(L.t("กำลังปิดพอร์ต 5555…", "Closing port 5555…"), false);
+            run(adb, "usb:");
+            try { adb.disconnect(); } catch (Throwable ignored) {}
+            if (Adb.canSwitch(this)) Adb.setWireless(this, false);
+            done(L.t("ปิด ADB ผ่าน Wi-Fi แล้ว", "ADB over Wi-Fi is off"), L.t("ปิด ADB ผ่าน Wi-Fi แล้ว", "ADB over Wi-Fi is off"));
+        } catch (Throwable e) {
+            fail(L.t("ปิด ADB ไม่สำเร็จ: ", "Could not turn ADB off: ") + msg(e), false);
         }
     }
 
@@ -173,9 +214,9 @@ public class PairService extends Service {
         if (l != null) main.post(() -> l.onStatus(text, done));
     }
 
-    private void done(String text) {
+    private void done(String title, String text) {
         status(text, true);
-        main.post(() -> { notifyNow(note(L.t("เปิด ADB ผ่าน Wi-Fi แล้ว", "ADB over Wi-Fi is on"), text, false)); stopForeground(STOP_FOREGROUND_DETACH); stopSelf(); });
+        main.post(() -> { notifyNow(note(title, text, false)); stopForeground(STOP_FOREGROUND_DETACH); stopSelf(); });
     }
 
     /** ล้มเหลว: ถ้ายังอยู่ในขั้นจับคู่ ให้กลับไปรอรหัสใหม่ */
