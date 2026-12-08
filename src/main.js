@@ -188,8 +188,8 @@ function needAdb(el, what) {
 
 // ---------------- navigation ----------------
 const NAV = [
-  ["ใช้งาน", [["overview", "ภาพรวม", "mobile"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"], ["screen", "หน้าจอ", "screen"]]],
-  ["เชื่อมต่อ", [["pair", "จับคู่มือถือ", "qr"], ["wifi", "ขั้นสูง (ADB)", "cable"]]],
+  ["ใช้งาน", [["overview", "หน้าหลัก", "home"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"], ["screen", "หน้าจอ", "screen"]]],
+  ["เชื่อมต่อ", [["pair", "จับคู่มือถือ", "qr"], ["wifi", "ขั้นสูง", "cable"]]],
   ["", [["settings", "ตั้งค่า", "settings"]]],
 ];
 
@@ -202,7 +202,7 @@ function renderNav() {
     + (IN_APP ? "" : `<a href="#" data-menu class="${inBar ? "" : "active"}"><span class="pill">${icon("menu")}</span><span>เพิ่มเติม</span></a>`);
 }
 // จอมือถือ: หน้าใช้งานอยู่แถบล่าง ส่วนเชื่อมต่อและตั้งค่าอยู่ใน "เพิ่มเติม" (ในแอป: แอปมีปุ่มของตัวเองบนแถบบน)
-const BOTTOM = [["overview", "ภาพรวม", "mobile"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"]].concat(IN_APP ? [] : [["screen", "หน้าจอ", "screen"]]);
+const BOTTOM = [["overview", "หน้าหลัก", "home"], ["files", "ไฟล์", "folder"], ["apps", "แอป", "apps"]].concat(IN_APP ? [] : [["screen", "หน้าจอ", "screen"]]);
 const setDrawer = (open) => { $("#sidebar").classList.toggle("open", open); $("#scrim").classList.toggle("open", open); };
 function go(view) {
   S.stoppers.forEach((f) => f()); S.stoppers = [];
@@ -519,57 +519,115 @@ npm start</pre>
   $("#tcpoff").onclick = (e) => confirm("ปิด ADB ผ่าน Wi-Fi ของเครื่องนี้? (การเชื่อมต่อ Wi-Fi จะหลุด)") && guard(async () => { await S.dev.adb.tcpip.disable().catch(() => {}); toast("ปิดโหมด Wi-Fi แล้ว"); }, e.target);
 };
 
-// ---------- ภาพรวม ----------
+// ---------- หน้าหลัก: แกดเจ็ต ----------
+const HOME_TILES = [
+  ["files", "/sdcard", "ไฟล์", "folder", "#f0b429"], ["files", "/sdcard/DCIM/Camera", "รูปถ่าย", "image", "#1e8e3e"],
+  ["files", "/sdcard/Movies", "วิดีโอ", "movie", "#d93025"], ["files", "/sdcard/Music", "เพลง", "music", "#a142f4"],
+  ["files", "/sdcard/Download", "ดาวน์โหลด", "download", "#1a73e8"], ["files", "/sdcard/Documents", "เอกสาร", "doc", "#5f6368"],
+  ["apps", "", "แอป", "apps", "#34a853"], ["screen", "", "หน้าจอ", "screen", "#e8710a"],
+];
+const homeThumbs = new Map(); // path|mtime -> data URL (อยู่ตลอดอายุหน้าเว็บ)
+const meter = (label, value, pct, warn) => `<div class="hm"><div class="hm-t"><span>${label}</span><b>${value}</b></div><div class="hm-bar"><i class="${warn ? "warn" : ""}" style="width:${Math.max(2, Math.min(100, pct))}%"></i></div></div>`;
+/** รายการไฟล์ล่าสุดของโฟลเดอร์ (ใหม่สุดก่อน) — โฟลเดอร์ที่ไม่มีหรืออ่านไม่ได้คืน [] */
+async function recentIn(d, dir, test, n) {
+  try {
+    return (await d.readdir(dir)).filter((e) => Number(e.type) !== 4 && !e.name.startsWith(".") && test.test(e.name))
+      .map((e) => ({ name: e.name, path: dir + "/" + e.name, size: Number(e.size), mtime: Number(e.mtime) }))
+      .sort((a, b) => b.mtime - a.mtime).slice(0, n);
+  } catch { return []; }
+}
+/** ข้อมูลเครื่องในรูปแบบเดียวกันทั้งโหมดแอปและ ADB */
+async function homeInfo(d) {
+  if (d.agent) {
+    const i = (d.sysinfo = await d.info());
+    return { name: `${i.manufacturer} ${i.model}`, facts: [`Android ${i.release}`, i.abi, i.screen, i.network].filter(Boolean), battery: i.battery, charging: i.charging, temp: i.temp, free: i.storageFree, total: i.storageTotal, files: i.storageAccess };
+  }
+  const [man, model, rel, abi, bat, df, size, ip] = await Promise.all([d.getProp("ro.product.manufacturer"), d.getProp("ro.product.model"), d.getProp("ro.build.version.release"), d.getProp("ro.product.cpu.abi"),
+    d.sh("dumpsys battery"), d.sh("df -k /sdcard"), d.sh("wm size"), d.sh("ip -f inet addr show wlan0")]);
+  const n = (df.trim().split("\n").pop().match(/\s(\d+)\s+(\d+)\s+(\d+)\s/) || []).map(Number);
+  return { name: `${man} ${model}`, facts: [`Android ${rel}`, abi, (size.match(/(\d+x\d+)/g) || []).pop(), (ip.match(/inet ([\d.]+)/) || [])[1]].filter(Boolean),
+    battery: +((bat.match(/level: (\d+)/) || [])[1] ?? -1), charging: /(AC|USB|Wireless) powered: true/.test(bat), temp: +((bat.match(/temperature: (\d+)/) || [])[1] || 0),
+    free: (n[3] || 0) * 1024, total: (n[1] || 0) * 1024, files: true };
+}
+
 VIEWS.overview = async (el) => {
   if (needDev(el)) return;
-  el.innerHTML = `${head("ภาพรวม", "ข้อมูลเครื่อง แบตเตอรี่ และพื้นที่เก็บข้อมูล")}<div class="grid" id="ov">กำลังอ่าน…</div>
-  <div class="card"><h3>คำสั่งเครื่อง</h3><div class="row">
-    <button id="b-root" class="ghost">adb root (emulator Google APIs)</button>
-    <button id="b-reboot" class="ghost">รีบูต</button>
-    <button id="b-ss" class="ghost">บันทึกภาพหน้าจอ</button></div>
-    <p class="muted small">adb root ใช้ได้กับ emulator image แบบ <b>Google APIs</b> (ไม่ใช่ Google Play) หลังกดแล้ว adbd จะรีสตาร์ต ให้กดเชื่อมต่อใหม่</p></div>`;
   const d = S.dev;
-  if (d.agent) return overviewApp(el, d);
-  const props = {};
-  for (const k of ["ro.product.manufacturer", "ro.product.model", "ro.build.version.release", "ro.build.version.sdk", "ro.product.cpu.abi", "ro.build.fingerprint", "ro.debuggable", "ro.secure"]) props[k] = await d.getProp(k);
-  const [bat, df, size, ip, id] = await Promise.all([d.sh("dumpsys battery"), d.sh("df -h /data /sdcard"), d.sh("wm size"), d.sh("ip -f inet addr show wlan0"), d.sh("id")]);
-  const level = (bat.match(/level: (\d+)/) || [])[1];
-  const temp = (bat.match(/temperature: (\d+)/) || [])[1];
-  const card = (t, v) => `<div class="stat"><div class="k">${t}</div><div class="v">${v}</div></div>`;
-  $("#ov").innerHTML = [
-    card("รุ่น", esc(props["ro.product.manufacturer"] + " " + props["ro.product.model"])),
-    card("Android", `${esc(props["ro.build.version.release"])} (SDK ${esc(props["ro.build.version.sdk"])})`),
-    card("CPU ABI", esc(props["ro.product.cpu.abi"])),
-    card("แบตเตอรี่", level ? `${level}%${temp ? ` · ${(temp / 10).toFixed(1)}°C` : ""}` : "-"),
-    card("หน้าจอ", esc((size.match(/(\d+x\d+)/g) || []).pop() || "-")),
-    card("Wi-Fi IP", esc((ip.match(/inet ([\d.]+)/) || [])[1] || "-")),
-    card("adbd", id.includes("uid=0") ? '<span class="tag ok">root</span>' : '<span class="tag">shell</span>'),
-    card("Build", `<span class="small">${esc(props["ro.build.fingerprint"])}</span>`),
-  ].join("") + `<div class="stat wide"><div class="k">พื้นที่</div><pre class="small">${esc(df)}</pre></div>`;
-  $("#b-root").onclick = (e) => guard(async () => {
-    const r = await d.adb.createSocketAndWait("root:");
-    toast(r.trim() || "ส่งคำสั่ง root แล้ว รอเครื่องเชื่อมต่อใหม่");
-  }, e.target);
-  $("#b-reboot").onclick = (e) => confirm("รีบูตเครื่อง?") && guard(() => d.adb.power.reboot(), e.target);
-  $("#b-ss").onclick = (e) => guard(async () => download(`screen-${Date.now()}.png`, new Blob([await d.exec("screencap -p")], { type: "image/png" })), e.target);
-};
+  const tiles = HOME_TILES.filter(([v]) => !(IN_APP && v === "screen"));
+  el.innerHTML = `<div class="home">
+    <section class="hw hw-dev" id="hDev"><div class="muted">กำลังอ่าน…</div></section>
+    <section class="hw hw-tiles">${tiles.map(([v, p, label, ic, color]) => `<a href="#" class="ht" data-v="${v}" data-p="${p}"><span class="ht-ic" style="--c:${color}">${icon(ic)}</span><span>${label}</span></a>`).join("")}</section>
+    ${IN_APP ? "" : `<section class="hw hw-send" id="hSend"><h3>ส่งไฟล์เข้ามือถือ</h3>
+      <label class="hdrop" id="hDrop">${icon("upload")}<span>ลากไฟล์มาวาง หรือคลิกเพื่อเลือก</span><span class="small muted" id="hSendSt">เก็บที่โฟลเดอร์ Download</span><input type="file" id="hPick" multiple hidden></label></section>`}
+    <section class="hw hw-photos"><h3>รูปและวิดีโอล่าสุด <a href="#" class="hmore" data-v="files" data-p="/sdcard/DCIM/Camera">ดูทั้งหมด</a></h3><div class="hph" id="hPh"><span class="muted small">กำลังอ่าน…</span></div></section>
+    <section class="hw hw-dl"><h3>ดาวน์โหลดล่าสุด <a href="#" class="hmore" data-v="files" data-p="/sdcard/Download">ดูทั้งหมด</a></h3><div id="hDl"><span class="muted small">กำลังอ่าน…</span></div></section>
+  </div>`;
+  const open = (v, p) => { if (p) sessionStorage.setItem("droidweb.cwd", p); go(v); };
+  el.querySelector(".home").onclick = (e) => { const a = e.target.closest("[data-v]"); if (a) { e.preventDefault(); open(a.dataset.v, a.dataset.p); } };
+  const alive = () => S.dev === d && S.view === "overview" && el.isConnected;
 
-async function overviewApp(el, d) {
-  el.querySelector(".card")?.remove();
-  const i = d.sysinfo = await d.info();
-  const card = (t, v) => `<div class="stat"><div class="k">${t}</div><div class="v">${v}</div></div>`;
-  $("#ov").innerHTML = [
-    card("รุ่น", esc(i.manufacturer + " " + i.model)),
-    card("Android", `${esc(i.release)} (SDK ${esc(i.sdk)})`),
-    card("CPU ABI", esc(i.abi || "-")),
-    card("แบตเตอรี่", i.battery >= 0 ? `${i.battery}%${i.charging ? " ⚡" : ""}${i.temp ? ` · ${(i.temp / 10).toFixed(1)}°C` : ""}` : "-"),
-    card("หน้าจอ", esc(i.screen || "-")),
-    card("เครือข่าย", esc(i.network || "-")),
-    card("พื้นที่ว่าง", `${fmtSize(i.storageFree)} / ${fmtSize(i.storageTotal)}`),
-    card("การเข้าถึงไฟล์", i.storageAccess ? '<span class="tag ok">อนุญาตแล้ว</span>' : '<span class="tag warn">ยังไม่อนุญาต</span>'),
-    card("การเชื่อมต่อ", '<span class="tag ok">แอป DroidWeb Helper</span>'),
-  ].join("") + (i.storageAccess ? "" : `<div class="stat wide"><div class="k">ยังดูไฟล์ไม่ได้</div><div>ในแอปบนมือถือ: ตั้งค่า → สิทธิ์ของแอป → ไฟล์ → อนุญาต</div></div>`);
-}
+  // --- เครื่อง ---
+  guard(async () => {
+    const i = await homeInfo(d);
+    if (!alive()) return;
+    const used = i.total - i.free;
+    $("#hDev").innerHTML = `<div class="hdev-top">${icon("mobile")}<div><h2 data-noi18n>${esc(i.name)}</h2><div class="small muted" data-noi18n>${i.facts.map(esc).join(" · ")}</div></div></div>
+      ${i.battery >= 0 ? meter(`แบตเตอรี่${i.charging ? " ⚡" : ""}`, `${i.battery}%${i.temp ? ` · ${(i.temp / 10).toFixed(1)}°C` : ""}`, i.battery, i.battery <= 20) : ""}
+      ${i.total ? meter("พื้นที่เก็บข้อมูล", `ว่าง ${fmtSize(i.free)} จาก ${fmtSize(i.total)}`, used * 100 / i.total, used / i.total > 0.9) : ""}
+      ${i.files ? "" : `<p class="small"><span class="tag warn">ยังดูไฟล์ไม่ได้</span> ในแอปบนมือถือ: ตั้งค่า → สิทธิ์ของแอป → ไฟล์ → อนุญาต</p>`}
+      ${d.agent ? "" : `<div class="row hdev-act"><button id="b-ss" class="ghost sm">บันทึกภาพหน้าจอ</button><button id="b-reboot" class="ghost sm">รีบูต</button><button id="b-root" class="ghost sm" title="ใช้ได้กับ emulator image แบบ Google APIs">adb root</button></div>`}`;
+    if (d.agent) return;
+    $("#b-root").onclick = (e) => guard(async () => toast((await d.adb.createSocketAndWait("root:")).trim() || "ส่งคำสั่ง root แล้ว รอเครื่องเชื่อมต่อใหม่"), e.target);
+    $("#b-reboot").onclick = (e) => confirm("รีบูตเครื่อง?") && guard(() => d.adb.power.reboot(), e.target);
+    $("#b-ss").onclick = (e) => guard(async () => download(`screen-${Date.now()}.png`, new Blob([await d.exec("screencap -p")], { type: "image/png" })), e.target);
+  });
+
+  // --- รูปและวิดีโอล่าสุด ---
+  (async () => {
+    const list = await recentIn(d, "/sdcard/DCIM/Camera", /\.(jpe?g|png|webp|heic|heif|gif|mp4|mov|mkv|3gp)$/i, 12);
+    if (!alive()) return;
+    $("#hPh").innerHTML = list.map((f) => `<a href="#" class="hp" data-v="files" data-p="/sdcard/DCIM/Camera" title="${esc(f.name)}" data-k="${esc(f.path)}|${f.mtime}">${icon(/\.(mp4|mov|mkv|3gp)$/i.test(f.name) ? "movie" : "image")}</a>`).join("") || `<span class="muted small">ยังไม่มีรูปในโฟลเดอร์กล้อง</span>`;
+    if (!d.agent) return;
+    for (const a of [...$("#hPh").querySelectorAll(".hp")]) {
+      if (!alive()) return;
+      const key = a.dataset.k;
+      let u = homeThumbs.get(key);
+      if (!u) try { u = "data:image/webp;base64," + (await d.call("thumb", { path: key.slice(0, key.lastIndexOf("|")), px: 256 })).data; homeThumbs.set(key, u); } catch { continue; }
+      a.innerHTML = `<img src="${u}" alt="" draggable="false">`;
+    }
+  })();
+
+  // --- ดาวน์โหลดล่าสุด: คลิกเพื่อดึงมาเก็บที่ PC ---
+  const loadDl = async () => {
+    const list = await recentIn(d, "/sdcard/Download", /./, 6);
+    if (!alive()) return;
+    $("#hDl").innerHTML = list.map((f, i) => `<a href="#" class="hf" data-i="${i}" title="ดาวน์โหลดมาที่เครื่องนี้">${icon("file")}<span class="nm" data-noi18n>${esc(f.name)}</span><span class="small muted">${fmtSize(f.size)}</span>${icon("download")}</a>`).join("") || `<span class="muted small">โฟลเดอร์ Download ว่าง</span>`;
+    $("#hDl").onclick = (e) => {
+      const a = e.target.closest(".hf"); if (!a) return;
+      e.preventDefault(); e.stopPropagation();
+      const f = list[+a.dataset.i];
+      guard(async () => { toast(`กำลังดาวน์โหลด ${f.name}`); download(f.name, await d.pull(f.path)); });
+    };
+  };
+  loadDl();
+
+  // --- ส่งไฟล์เข้ามือถือ ---
+  const drop = $("#hDrop");
+  if (drop) {
+    let busy = false;
+    const send = (files) => !busy && files.length && guard(async () => {
+      busy = true;
+      try {
+        for (const [i, f] of files.entries()) await d.push("/sdcard/Download/" + f.name, f, (s, t) => { if ($("#hSendSt")) $("#hSendSt").textContent = tr(`กำลังส่ง ${f.name} (${i + 1}/${files.length})`) + ` ${t ? Math.round(s * 100 / t) : 100}%`; });
+        toast(`ส่ง ${files.length} ไฟล์เข้าโฟลเดอร์ Download แล้ว`, "ok");
+      } finally { busy = false; if ($("#hSendSt")) $("#hSendSt").textContent = tr("เก็บที่โฟลเดอร์ Download"); if (alive()) loadDl(); }
+    });
+    $("#hPick").onchange = (e) => { send([...e.target.files]); e.target.value = ""; };
+    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = () => drop.classList.remove("over");
+    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); send([...e.dataTransfer.files]); };
+  }
+};
 
 // ---------- หน้าจอ ----------
 // ---------- หน้าจอผ่านแอป (ไม่ใช้ ADB) ----------

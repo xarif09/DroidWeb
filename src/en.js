@@ -665,10 +665,27 @@ export const DICT = {
   "ลองอีกครั้ง": "Try again",
   "ADB ผ่าน Wi-Fi": "ADB over Wi-Fi",
   "หน้านี้เปิดผ่าน PC ในวง LAN จึงใช้ได้เฉพาะ": "This page is opened through a PC on the LAN, so only this works:",
+  // ----- หน้าหลักแบบแกดเจ็ต -----
+  "ขั้นสูง": "Advanced",
+  "รูปถ่าย": "Photos",
+  "ส่งไฟล์เข้ามือถือ": "Send files to the phone",
+  "ลากไฟล์มาวาง หรือคลิกเพื่อเลือก": "Drop files here, or click to choose",
+  "เก็บที่โฟลเดอร์ Download": "Saved to the Download folder",
+  "รูปและวิดีโอล่าสุด": "Latest photos and videos",
+  "ดูทั้งหมด": "See all",
+  "ดาวน์โหลดล่าสุด": "Latest downloads",
+  "แบตเตอรี่ ⚡": "Battery ⚡",
+  "ยังไม่มีรูปในโฟลเดอร์กล้อง": "No pictures in the camera folder yet",
+  "โฟลเดอร์ Download ว่าง": "The Download folder is empty",
+  "ดาวน์โหลดมาที่เครื่องนี้": "Download to this computer",
 };
 
 // ข้อความที่มีค่าแทรก: [regex บนข้อความไทย (หลัง normalize ช่องว่าง), ข้อความอังกฤษ ($1, $2 …)]
 export const PATTERNS = [
+  [/^ว่าง (.+) จาก (.+)$/, "$1 free of $2"],
+  [/^กำลังส่ง (.+) \((\d+)\/(\d+)\)(.*)$/, "Sending $1 ($2/$3)$4"],
+  [/^ส่ง (\d+) ไฟล์เข้าโฟลเดอร์ Download แล้ว$/, "Sent $1 file(s) to the Download folder"],
+  [/^กำลังดาวน์โหลด (.+)$/, "Downloading $1"],
   [/^กำลังคัดลอก (.+) \((\d+)\/(\d+)\)$/, "Copying $1 ($2/$3)"],
   [/^กำลังย้าย (.+) \((\d+)\/(\d+)\)$/, "Moving $1 ($2/$3)"],
   [/^คัดลอก (\d+) รายการแล้ว$/, "Copied $1 items"],
