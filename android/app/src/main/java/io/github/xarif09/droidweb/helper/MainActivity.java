@@ -282,11 +282,43 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
 
     private void explainTouch() {
         new AlertDialog.Builder(this).setTitle(L.t("อนุญาตให้ PC แตะหน้าจอ", "Let the PC tap the screen"))
-                .setMessage(L.t("1. กด \"ไปที่การตั้งค่า\"\n2. แตะ \"แอปที่ติดตั้ง\" แล้วแตะ \"DroidWeb Helper\"\n3. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\nถ้าสวิตช์กดไม่ได้ (Samsung/Android 13 ขึ้นไป): ไปที่ การตั้งค่า > แอป > DroidWeb Helper > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่",
-                        "1. Tap \"Open settings\"\n2. Tap \"Installed apps\" then \"DroidWeb Helper\"\n3. Turn it on and tap \"Allow\"\n\nIf the switch is greyed out (Android 13+): Settings > Apps > DroidWeb Helper > ⋮ > \"Allow restricted settings\", then try again"))
-                .setPositiveButton(L.t("ไปที่การตั้งค่า", "Open settings"), (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setMessage(L.t("สิทธิ์นี้คือ \"การช่วยเหลือพิเศษ\" ของ Android ซึ่งแอปเปิดเองไม่ได้
+
+"
+                                + "1. กด \"เปิดสวิตช์\" จะไปที่หน้า DroidWeb Helper ในการช่วยเหลือพิเศษ
+"
+                                + "2. เปิดสวิตช์ แล้วกด \"อนุญาต\"
+
+"
+                                + "ถ้าสวิตช์เป็นสีเทาหรือขึ้นว่า \"การตั้งค่าที่ถูกจำกัด\": กด \"ข้อมูลแอป\" > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่ (เมนู ⋮ นี้จะขึ้นหลังจากลองเปิดสวิตช์ไม่ได้มาแล้วหนึ่งครั้ง)
+
+"
+                                + "หรือจับคู่ ADB หนึ่งครั้ง (การ์ด \"ขั้นสูง\") แล้วปุ่มอนุญาตจะเปิดให้เองโดยไม่ต้องทำขั้นตอนนี้",
+                        "This is Android's \"Accessibility\" permission, which apps cannot turn on themselves.
+
+"
+                                + "1. Tap \"Open switch\" to go to DroidWeb Helper under Accessibility
+"
+                                + "2. Turn it on and tap \"Allow\"
+
+"
+                                + "If the switch is grey or says \"Restricted setting\": tap \"App info\" > ⋮ at the top right > \"Allow restricted settings\", then do step 1 again (the ⋮ item only appears after one failed try)
+
+"
+                                + "Or pair ADB once (the \"Advanced\" card) and the Allow button will do it for you"))
+                .setPositiveButton(L.t("เปิดสวิตช์", "Open switch"), (d, w) -> openTouchSwitch())
                 .setNeutralButton(L.t("ข้อมูลแอป", "App info"), (d, w) -> openAppInfo())
                 .setNegativeButton(L.t("ปิด", "Close"), null).show();
+    }
+
+    /** หน้าสวิตช์ของบริการนี้ในการช่วยเหลือพิเศษโดยตรง (ถ้าเครื่องไม่รองรับ เปิดหน้ารวมแทน) */
+    private void openTouchSwitch() {
+        String me = new android.content.ComponentName(this, InputService.class).flattenToString();
+        try {
+            startActivity(new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, me));
+        } catch (Exception e) {
+            open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        }
     }
 
     private void open(Intent i) {
