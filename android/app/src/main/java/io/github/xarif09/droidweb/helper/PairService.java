@@ -39,6 +39,7 @@ public class PairService extends Service {
     public static final String ACTION_REPLY = "reply";     // ได้รหัสจากการแจ้งเตือน
     public static final String ACTION_ENABLE = "enable";   // เคยจับคู่แล้ว: เปิดพอร์ต 5555 เลย
     public static final String ACTION_DISABLE = "disable"; // ปิดพอร์ต 5555 และ Wireless debugging
+    public static final String ACTION_SHELL = "shell";     // รันคำสั่งระบบ (extra "cmds") ผ่าน adbd ของเครื่องนี้ เช่น ให้/ถอนสิทธิ์ของแอป
     public static final String ACTION_STOP = "stop";
     private static final String KEY_CODE = "code";
     private static final String CHANNEL = "pairing";
@@ -53,6 +54,7 @@ public class PairService extends Service {
     public static String getLastStatus() { return lastStatus; }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    static volatile boolean busy;   // กำลังรันคำสั่งระบบอยู่ (ห้ามปิด Wireless debugging ระหว่างนี้)
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicInteger pairPort = new AtomicInteger(-1);
     private AdbMdns pairingMdns;
@@ -79,6 +81,11 @@ public class PairService extends Service {
         } else if (ACTION_ENABLE.equals(action)) {
             startForegroundCompat(note(L.t("กำลังเปิด ADB ผ่าน Wi-Fi…", "Enabling ADB over Wi-Fi…"), "", false));
             worker.execute(() -> enable());
+        } else if (ACTION_SHELL.equals(action)) {
+            final String[] cmds = intent.getStringArrayExtra("cmds");
+            startForegroundCompat(note(L.t("กำลังตั้งค่า…", "Applying…"), "", false));
+            busy = true;
+            worker.execute(() -> { try { shell(cmds); } finally { busy = false; } });
         } else if (ACTION_DISABLE.equals(action)) {
             startForegroundCompat(note(L.t("กำลังปิด ADB ผ่าน Wi-Fi…", "Turning ADB over Wi-Fi off…"), "", false));
             worker.execute(() -> disable());
@@ -166,6 +173,31 @@ public class PairService extends Service {
             byte[] buf = new byte[256];
             for (int i = 0; i < 64 && in.read(buf) > 0; i++) { /* อ่านทิ้ง */ }
         } catch (Throwable ignored) {}
+    }
+
+    // ---------- คำสั่งระบบ: ให้/ถอนสิทธิ์ของแอปนี้โดยไม่ต้องเข้าหน้าตั้งค่า ----------
+    private void shell(String[] cmds) {
+        boolean was = Adb.wirelessOn(this);
+        // การถอนสิทธิ์ไฟล์ทำให้ระบบปิดแอปทันที: จดไว้ก่อนว่าต้องปิด Wireless debugging คืน (ดู Adb.restore)
+        if (!was) Adb.owe(this, true);
+        try {
+            AdbManager adb = connectLocal();
+            status(L.t("กำลังตั้งค่า…", "Applying…"), false);
+            if (cmds != null) for (String c : cmds) run(adb, "shell:" + c);
+            try { adb.disconnect(); } catch (Throwable ignored) {}
+            finishQuietly(L.t("ตั้งค่าแล้ว", "Done"));
+        } catch (Throwable e) {
+            fail(L.t("ตั้งค่าไม่สำเร็จ: ", "Could not apply: ") + msg(e), false);
+        } finally {
+            // เปิด Wireless debugging ไว้เพื่องานนี้เท่านั้น: คืนสภาพเดิม
+            if (!was) Adb.restore(this);
+        }
+    }
+
+    /** งานสั้น ๆ เสร็จแล้ว: แจ้งหน้าจอหลัก แล้วปิดบริการโดยไม่ทิ้งการแจ้งเตือนไว้ */
+    private void finishQuietly(String text) {
+        status(text, true);
+        main.post(() -> { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); });
     }
 
     // ---------- ปิด: สั่ง adbd เลิกรับที่พอร์ต 5555 แล้วปิด Wireless debugging ----------
@@ -272,6 +304,10 @@ public class PairService extends Service {
             b.addAction(new Notification.Action.Builder(null, L.t("ใส่รหัส", "Enter code"), reply).addRemoteInput(input).build());
         }
         return b.build();
+    }
+
+    static void shell(Context c, String... cmds) {
+        c.startForegroundService(new Intent(c, PairService.class).setAction(ACTION_SHELL).putExtra("cmds", cmds));
     }
 
     static void send(Context c, String action) {

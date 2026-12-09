@@ -33,6 +33,31 @@ final class Adb {
         Settings.Global.putInt(c.getContentResolver(), "adb_wifi_enabled", on ? 1 : 0);
     }
 
+    /** จดว่าแอปเปิด Wireless debugging ไว้ชั่วคราวและยังไม่ได้ปิดคืน */
+    static void owe(Context c, boolean on) {
+        c.getSharedPreferences("adb", Context.MODE_PRIVATE).edit().putBoolean("owe", on).commit();
+    }
+
+    /** ปิด Wireless debugging ที่แอปเปิดไว้ชั่วคราว (เรียกซ้ำได้ รวมถึงตอนเปิดแอปครั้งถัดไปถ้าครั้งก่อนถูกปิดกลางคัน) */
+    static void restore(Context c) {
+        if (!c.getSharedPreferences("adb", Context.MODE_PRIVATE).getBoolean("owe", false)) return;
+        try { if (canSwitch(c)) setWireless(c, false); } catch (Throwable ignored) {}
+        owe(c, false);
+    }
+
+    static final String PKG = "io.github.xarif09.droidweb.helper";
+
+    /** เปิด/ปิดบริการ "แตะหน้าจอ" ของแอปนี้เอง โดยแก้รายการบริการการช่วยเหลือพิเศษของระบบ (ไม่ต้องเข้าหน้าตั้งค่า) */
+    static void setTouch(Context c, boolean on) {
+        String me = new android.content.ComponentName(c, InputService.class).flattenToString();
+        String cur = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        if (cur != null) for (String s : cur.split(":")) if (!s.isEmpty() && !s.equals(me)) set.add(s);
+        if (on) set.add(me);
+        Settings.Secure.putString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, android.text.TextUtils.join(":", set));
+        if (on) Settings.Secure.putInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+    }
+
     /** พอร์ต 5555 ของเครื่องนี้เปิดรับ ADB อยู่หรือไม่ (เรียกนอกเธรดหลัก) */
     static boolean portOpen() {
         try (Socket s = new Socket()) {

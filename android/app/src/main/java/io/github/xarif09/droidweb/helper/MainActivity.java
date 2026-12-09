@@ -32,7 +32,8 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Ui ui;
     private TextView title, status, address, relayStatus, relayHint;
     private Button backButton, scanFirst, scanAgain, manageButton, relayButton, forgetButton, updateButton;
-    private Ui.Row filesRow, touchRow, notifyRow;
+    private Ui.Row filesRow, touchRow, notifyRow, batteryRow;
+    private TextView permNote;
     private LinearLayout home, adv;
     private boolean hasUpdate, asking, scanFromManager, notifyAsked;
     private android.widget.Switch adbSwitch;
@@ -49,6 +50,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     protected void onCreate(Bundle savedInstanceState) {
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);   // ไม่ใช้แถบหัวของระบบ: บน Android 15+ มันบังเนื้อหา
         super.onCreate(savedInstanceState);
+        if (!PairService.busy) Adb.restore(this);
         boolean fresh = savedInstanceState == null && Intent.ACTION_MAIN.equals(getIntent().getAction());
         ui = new Ui(this);
 
@@ -93,14 +95,41 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         home.addView(pair);
 
         // ---------- 2. สิทธิ์ ----------
-        LinearLayout perm = ui.card(L.t("สิทธิ์ของแอป", "Permissions"),
-                L.t("เปิดเฉพาะที่จะใช้ ปิดคืนได้ในการตั้งค่าของเครื่อง", "Turn on only what you use. Turn off again in system settings."));
-        filesRow = ui.new Row(L.t("ไฟล์", "Files"), L.t("ให้ PC ดูและจัดการไฟล์ในเครื่อง", "Lets the PC browse and manage files"), v -> openFilesAccess());
-        touchRow = ui.new Row(L.t("แตะหน้าจอ", "Screen touch"), L.t("ให้ PC แตะและปัดขณะดูหน้าจอ", "Lets the PC tap and swipe while viewing the screen"), v -> explainTouch());
-        notifyRow = ui.new Row(L.t("การแจ้งเตือน", "Notifications"), L.t("แสดงสถานะขณะทำงานเบื้องหลัง", "Shows status while running in the background"), v -> grantNotifications());
+        LinearLayout perm = ui.card(L.t("สิทธิ์ของแอป", "Permissions"), null);
+        permNote = ui.note("");
+        perm.addView(permNote);
+        filesRow = ui.new Row(L.t("ไฟล์", "Files"), L.t("ให้ PC ดูและจัดการไฟล์ในเครื่อง", "Lets the PC browse and manage files"),
+                v -> { if (direct(filesRow, "appops set " + Adb.PKG + " MANAGE_EXTERNAL_STORAGE allow")) return; openFilesAccess(); },
+                v -> { if (direct(filesRow, "appops set " + Adb.PKG + " MANAGE_EXTERNAL_STORAGE default")) return; openFilesAccess(); });
+        touchRow = ui.new Row(L.t("แตะหน้าจอ", "Screen touch"), L.t("ให้ PC แตะและปัดขณะดูหน้าจอ", "Lets the PC tap and swipe while viewing the screen"),
+                v -> {
+                    if (!Adb.canSwitch(this)) { explainTouch(); return; }
+                    touchRow.busy();
+                    try { Adb.setTouch(this, true); } catch (Throwable e) { explainTouch(); }
+                    touchRow.view.postDelayed(this::showRelay, 1200);
+                    touchRow.view.postDelayed(this::showRelay, 3500);
+                },
+                v -> {   // บริการปิดตัวเองได้เสมอ ไม่ต้องใช้สิทธิ์พิเศษ
+                    touchRow.busy();
+                    InputService s = InputService.instance;
+                    if (s != null) s.disableSelf();
+                    touchRow.view.postDelayed(this::showRelay, 800);
+                });
+        notifyRow = ui.new Row(L.t("การแจ้งเตือน", "Notifications"), L.t("แสดงสถานะขณะทำงานเบื้องหลัง", "Shows status while running in the background"),
+                v -> { if (Build.VERSION.SDK_INT >= 33 && direct(notifyRow, "pm grant " + Adb.PKG + " android.permission.POST_NOTIFICATIONS")) return; grantNotifications(); }, null);
+        batteryRow = ui.new Row(L.t("ทำงานเบื้องหลัง", "Background use"), L.t("ไม่ให้ระบบประหยัดแบตปิดแอป PC จึงต่อได้ตลอด", "Keeps battery saving from stopping the app, so the PC can always connect"),
+                v -> {
+                    if (direct(batteryRow, "dumpsys deviceidle whitelist +" + Adb.PKG)) return;
+                    try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+                },
+                v -> {
+                    if (direct(batteryRow, "dumpsys deviceidle whitelist -" + Adb.PKG)) return;
+                    try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) {}
+                });
         perm.addView(filesRow.view);
         perm.addView(touchRow.view);
         perm.addView(notifyRow.view);
+        perm.addView(batteryRow.view);
         home.addView(perm);
 
         // ---------- 3. เกี่ยวกับแอป ----------
@@ -229,6 +258,14 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         if (adv.getVisibility() == View.VISIBLE) { showMode(false); return; }
         if (fromManager && RelayService.configured(this) && RelayService.isRunning()) { WebActivity.open(this); return; }
         super.onBackPressed();
+    }
+
+    /** สั่งระบบโดยตรงผ่าน ADB ของแอปเอง (ได้เมื่อจับคู่แล้ว) — คืน false ถ้ายังทำไม่ได้ ให้ผู้เรียกพาไปหน้าตั้งค่าแทน */
+    private boolean direct(Ui.Row row, String... cmds) {
+        if (!Adb.canSwitch(this)) return false;
+        row.busy();
+        PairService.shell(this, cmds);
+        return true;
     }
 
     private void explainTouch() {
@@ -391,6 +428,10 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         filesRow.set(Environment.isExternalStorageManager());
         touchRow.set(InputService.instance != null);
         notifyRow.set(notificationsOn());
+        batteryRow.set(getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()));
+        permNote.setText(Adb.canSwitch(this)
+                ? L.t("เปิด/ปิดได้จากตรงนี้เลย ไม่ต้องเข้าการตั้งค่าของ Android", "Turn these on or off right here, with no trip to Android settings")
+                : L.t("ตอนนี้ปุ่มจะพาไปหน้าตั้งค่าของ Android — จับคู่ ADB หนึ่งครั้ง (การ์ด “ขั้นสูง”) แล้วจะเปิด/ปิดทั้งหมดได้จากตรงนี้", "For now these buttons open Android settings. Pair ADB once (the “Advanced” card) and they all switch right here"));
         showBar();
     }
 
@@ -421,6 +462,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     @Override
     public void onStatus(String text, boolean done) {
         status.setText(text);
+        if (done) { showRelay(); status.postDelayed(this::showRelay, 1500); }
         if (done) { adbNote.setText(text); adbSwitch.postDelayed(this::showAdb, 1500); }   // adbd เริ่มใหม่ครู่หนึ่งหลังสลับ
     }
 

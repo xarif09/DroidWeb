@@ -135,9 +135,9 @@ final class Ui {
     final class Row {
         final LinearLayout view;
         private final TextView state;
-        private final Button act;
+        private final Button act, off;
 
-        Row(String title, String desc, View.OnClickListener grant) {
+        Row(String title, String desc, View.OnClickListener grant, View.OnClickListener revoke) {
             view = new LinearLayout(a);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(0, dp(8), 0, 0);
@@ -152,12 +152,20 @@ final class Ui {
             view.addView(state);
             act = small(tonal(L.t("อนุญาต", "Allow"), grant));
             view.addView(act);
+            off = revoke == null ? null : small(plain(L.t("ปิด", "Turn off"), revoke));
+            if (off != null) view.addView(off);
         }
 
         void set(boolean granted) {
             state.setVisibility(granted ? View.VISIBLE : View.GONE);
             act.setVisibility(granted ? View.GONE : View.VISIBLE);
+            if (off != null) off.setVisibility(granted ? View.VISIBLE : View.GONE);
+            act.setEnabled(true);
+            if (off != null) off.setEnabled(true);
         }
+
+        /** กำลังสั่งงานอยู่: กันกดซ้ำจนกว่าจะรู้ผล */
+        void busy() { act.setEnabled(false); if (off != null) off.setEnabled(false); }
     }
 
     /** แถบบนของแอป: ปุ่มย้อนกลับ (ซ่อนได้) ชื่อหน้า แล้วตามด้วยปุ่มทางขวา */
