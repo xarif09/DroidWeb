@@ -282,29 +282,15 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
 
     private void explainTouch() {
         new AlertDialog.Builder(this).setTitle(L.t("อนุญาตให้ PC แตะหน้าจอ", "Let the PC tap the screen"))
-                .setMessage(L.t("สิทธิ์นี้คือ \"การช่วยเหลือพิเศษ\" ของ Android ซึ่งแอปเปิดเองไม่ได้
-
-"
-                                + "1. กด \"เปิดสวิตช์\" จะไปที่หน้า DroidWeb Helper ในการช่วยเหลือพิเศษ
-"
-                                + "2. เปิดสวิตช์ แล้วกด \"อนุญาต\"
-
-"
-                                + "ถ้าสวิตช์เป็นสีเทาหรือขึ้นว่า \"การตั้งค่าที่ถูกจำกัด\": กด \"ข้อมูลแอป\" > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่ (เมนู ⋮ นี้จะขึ้นหลังจากลองเปิดสวิตช์ไม่ได้มาแล้วหนึ่งครั้ง)
-
-"
+                .setMessage(L.t("สิทธิ์นี้คือ \"การช่วยเหลือพิเศษ\" ของ Android ซึ่งแอปเปิดเองไม่ได้\n\n"
+                                + "1. กด \"เปิดสวิตช์\" จะไปที่หน้า DroidWeb Helper ในการช่วยเหลือพิเศษ\n"
+                                + "2. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\n"
+                                + "ถ้าสวิตช์เป็นสีเทาหรือขึ้นว่า \"การตั้งค่าที่ถูกจำกัด\": กด \"ข้อมูลแอป\" > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่ (เมนู ⋮ นี้จะขึ้นหลังจากลองเปิดสวิตช์ไม่ได้มาแล้วหนึ่งครั้ง)\n\n"
                                 + "หรือจับคู่ ADB หนึ่งครั้ง (การ์ด \"ขั้นสูง\") แล้วปุ่มอนุญาตจะเปิดให้เองโดยไม่ต้องทำขั้นตอนนี้",
-                        "This is Android's \"Accessibility\" permission, which apps cannot turn on themselves.
-
-"
-                                + "1. Tap \"Open switch\" to go to DroidWeb Helper under Accessibility
-"
-                                + "2. Turn it on and tap \"Allow\"
-
-"
-                                + "If the switch is grey or says \"Restricted setting\": tap \"App info\" > ⋮ at the top right > \"Allow restricted settings\", then do step 1 again (the ⋮ item only appears after one failed try)
-
-"
+                        "This is Android's \"Accessibility\" permission, which apps cannot turn on themselves.\n\n"
+                                + "1. Tap \"Open switch\" to go to DroidWeb Helper under Accessibility\n"
+                                + "2. Turn it on and tap \"Allow\"\n\n"
+                                + "If the switch is grey or says \"Restricted setting\": tap \"App info\" > ⋮ at the top right > \"Allow restricted settings\", then do step 1 again (the ⋮ item only appears after one failed try)\n\n"
                                 + "Or pair ADB once (the \"Advanced\" card) and the Allow button will do it for you"))
                 .setPositiveButton(L.t("เปิดสวิตช์", "Open switch"), (d, w) -> openTouchSwitch())
                 .setNeutralButton(L.t("ข้อมูลแอป", "App info"), (d, w) -> openAppInfo())
