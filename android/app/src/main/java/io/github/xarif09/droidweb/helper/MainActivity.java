@@ -116,7 +116,8 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
                     touchRow.view.postDelayed(this::showRelay, 800);
                 });
         notifyRow = ui.new Row(L.t("การแจ้งเตือน", "Notifications"), L.t("แสดงสถานะขณะทำงานเบื้องหลัง", "Shows status while running in the background"),
-                v -> { if (Build.VERSION.SDK_INT >= 33 && direct(notifyRow, "pm grant " + Adb.PKG + " android.permission.POST_NOTIFICATIONS")) return; grantNotifications(); }, null);
+                v -> { if (Build.VERSION.SDK_INT >= 33 && direct(notifyRow, "pm grant " + Adb.PKG + " android.permission.POST_NOTIFICATIONS")) return; grantNotifications(); },
+                v -> openNotifications());   // ถอนสิทธิ์นี้ด้วยคำสั่งจะทำให้ระบบปิดแอป จึงพาไปที่สวิตช์ของระบบแทน
         batteryRow = ui.new Row(L.t("ทำงานเบื้องหลัง", "Background use"), L.t("ไม่ให้ระบบประหยัดแบตปิดแอป PC จึงต่อได้ตลอด", "Keeps battery saving from stopping the app, so the PC can always connect"),
                 v -> {
                     if (direct(batteryRow, "dumpsys deviceidle whitelist +" + Adb.PKG)) return;
@@ -191,6 +192,17 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         manual.addView(ui.plain(L.t("จับคู่ด้วยรหัสนี้", "Pair with this code"), v ->
                 startService(new Intent(this, PairService.class).setAction(PairService.ACTION_REPLY).putExtra("code", code.getText().toString()))));
         adv.addView(manual);
+
+        // ทุกอย่างที่ Android ไม่ยอมให้แอปสั่งเอง: ปุ่มพาไปหน้านั้นตรง ๆ
+        LinearLayout links = ui.card(L.t("ทางลัดไปการตั้งค่า Android", "Shortcuts to Android settings"),
+                L.t("สำหรับส่วนที่ Android ให้ผู้ใช้กดเองเท่านั้น", "For the parts Android only lets you change yourself"));
+        links.addView(ui.plain(L.t("การแก้ไขข้อบกพร่องแบบไร้สาย", "Wireless debugging"), v -> openDeveloperOptions()));
+        links.addView(ui.plain(L.t("หมายเลขบิวด์ (เปิดตัวเลือกสำหรับนักพัฒนา)", "Build number (turn on Developer options)"), v -> openBuildNumberPage()));
+        links.addView(ui.plain("Wi-Fi", v -> open(new Intent(Settings.ACTION_WIFI_SETTINGS))));
+        links.addView(ui.plain(L.t("การช่วยเหลือพิเศษ (แตะหน้าจอ)", "Accessibility (screen touch)"), v -> open(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        links.addView(ui.plain(L.t("ข้อมูลแอปนี้ (สิทธิ์ แบตเตอรี่ การตั้งค่าที่ถูกจำกัด)", "This app's info (permissions, battery, restricted settings)"), v -> openAppInfo()));
+        links.addView(ui.plain(L.t("อนุญาตให้ติดตั้งอัปเดตของแอป", "Allow installing app updates"), v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())))));
+        adv.addView(links);
         adv.addView(ui.note(L.t("เมื่อเปิดแล้ว อุปกรณ์อื่นใน Wi-Fi วงเดียวกันจะขอเชื่อมต่อ ADB ได้ (มือถือถามอนุญาตก่อนเสมอ) จึงควรใช้ในเครือข่ายที่ไว้ใจ พอร์ตปิดเองเมื่อรีบูต",
                 "Once on, other devices on the same Wi-Fi can ask to connect by ADB (the phone always asks first), so use it on trusted networks. The port closes on reboot.")));
 
@@ -273,8 +285,17 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
                 .setMessage(L.t("1. กด \"ไปที่การตั้งค่า\"\n2. แตะ \"แอปที่ติดตั้ง\" แล้วแตะ \"DroidWeb Helper\"\n3. เปิดสวิตช์ แล้วกด \"อนุญาต\"\n\nถ้าสวิตช์กดไม่ได้ (Samsung/Android 13 ขึ้นไป): ไปที่ การตั้งค่า > แอป > DroidWeb Helper > แตะ ⋮ มุมขวาบน > \"อนุญาตการตั้งค่าที่ถูกจำกัด\" แล้วกลับมาทำข้อ 1 ใหม่",
                         "1. Tap \"Open settings\"\n2. Tap \"Installed apps\" then \"DroidWeb Helper\"\n3. Turn it on and tap \"Allow\"\n\nIf the switch is greyed out (Android 13+): Settings > Apps > DroidWeb Helper > ⋮ > \"Allow restricted settings\", then try again"))
                 .setPositiveButton(L.t("ไปที่การตั้งค่า", "Open settings"), (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNeutralButton(L.t("ข้อมูลแอป", "App info"), (d, w) -> openAppInfo())
                 .setNegativeButton(L.t("ปิด", "Close"), null).show();
     }
+
+    private void open(Intent i) {
+        try { startActivity(i); } catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {} }
+    }
+
+    private void openAppInfo() { open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+
+    private void openNotifications() { open(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); }
 
     private boolean notificationsOn() {
         return getSystemService(android.app.NotificationManager.class).areNotificationsEnabled();
@@ -287,7 +308,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
             return;
         }
-        try { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); } catch (Exception ignored) {}
+        openNotifications();
     }
 
     @Override
@@ -463,6 +484,8 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     public void onStatus(String text, boolean done) {
         status.setText(text);
         if (done) { showRelay(); status.postDelayed(this::showRelay, 1500); }
+        if (done && text.contains("Wi-Fi") && (text.contains("ต้องต่อ") || text.contains("connect to Wi-Fi")))
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show();
         if (done) { adbNote.setText(text); adbSwitch.postDelayed(this::showAdb, 1500); }   // adbd เริ่มใหม่ครู่หนึ่งหลังสลับ
     }
 
