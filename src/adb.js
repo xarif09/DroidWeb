@@ -236,10 +236,12 @@ export async function selfRelay() {
   } catch { return null; }
 }
 const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-export const joinLink = (base, room) => (base === HERE ? HERE + "/" : PUBLIC_URL) + "#join=" + b64u(JSON.stringify({ u: base, r: room }));
+/** QR ชี้ไปที่ j/ บนหน้าเว็บสาธารณะเสมอ: แอปลงทะเบียนที่อยู่นี้ไว้ (App Link) และหน้านั้นเปิดแอปให้เอง */
+export const joinLink = (base, room) => PUBLIC_URL + "j/" + joinHash(base, room);
+export function joinHash(base, room) { return "#join=" + b64u(JSON.stringify({ u: base, r: room })); }
 /** ลิงก์ประจำตัว: เปิดจากเบราว์เซอร์ไหนก็ได้แล้วใช้มือถือเครื่องเดิมได้ทันที (ลิงก์นี้คือกุญแจ ห้ามส่งต่อ) */
 export const personalLink = (base, room) => (base === HERE ? HERE + "/" : PUBLIC_URL) + "#link=" + b64u(JSON.stringify({ u: base, r: room }));
-export const parseLink = (hash) => parseJoin(String(hash || "").replace(/^#?link=/, "join="));
+export const parseLink = (hash) => (/^#?link=/.test(hash || "") ? parseJoin(hash.replace(/^#?link=/, "join=")) : null);
 export function parseJoin(hash) {
   const m = /^#?join=([A-Za-z0-9_-]+)/.exec(hash || "");
   if (!m) return null;

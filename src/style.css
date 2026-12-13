@@ -395,6 +395,8 @@ details.card[open] > summary { margin-bottom: 12px; }
 .in-app { --bar: 0px; }
 .in-app header, .in-app #sidebar, .in-app #scrim, .in-app .warnbar { display: none !important; }
 .in-app main { padding-top: 10px; }
+/* หน้าที่มือถือเห็นหลังสแกน QR: เหลือเฉพาะเรื่องเชื่อมต่อ */
+.joining #conn, .joining #menu, .joining #sidebar, .joining #bottomnav { display: none !important; }
 @media (max-width: 860px) {
   #menu { display: none; }
   .brand { padding-left: 8px; }

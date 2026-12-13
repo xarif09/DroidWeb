@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>DroidWeb</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui,sans-serif;background:#fff;color:#1f1f1f;text-align:center}
+  a{color:#1a73e8}
+  @media (prefers-color-scheme:dark){body{background:#131314;color:#e3e3e3}a{color:#a8c7fa}}
+</style>
+</head>
+<body>
+<!-- ปลายทางของ QR จับคู่: เปิดแอป DroidWeb Helper ทันที ถ้าไม่มีแอปหรือเบราว์เซอร์ไม่ยอมเปิด ไปหน้าให้เลือก (ดาวน์โหลด / ใช้บนเว็บ)
+     ข้อมูลจับคู่อยู่หลัง # จึงไม่ถูกส่งไปที่เซิร์ฟเวอร์ใด -->
+<p>กำลังเปิดแอป DroidWeb…<br><small>Opening the DroidWeb app…</small><br><br><a id="more" href="../">ไม่เปิด? แตะที่นี่ / Not opening? Tap here</a></p>
+<script>
+(function () {
+  var home = new URL("../", location.href).href.split(/[?#]/)[0];
+  var choose = home + location.hash;
+  document.getElementById("more").href = choose;
+  var go = function (u) { location.replace(u); };
+  var j = null;
+  try {
+    var b = /^#join=([\w-]+)/.exec(location.hash)[1].replace(/-/g, "+").replace(/_/g, "/");
+    j = JSON.parse(decodeURIComponent(escape(atob(b))));
+  } catch (e) {}
+  if (!j || !j.u || !j.r || !/Android/i.test(navigator.userAgent)) return go(choose);
+  // ไม่มีแอป: Android ส่งกลับมาที่ browser_fallback_url เอง (ไม่งั้นจะเด้งไป Play Store)
+  var none = home + "?noapp=1" + location.hash;
+  var t = setTimeout(function () { go(choose); }, 2500);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) clearTimeout(t); else go(choose);   // แอปเปิดแล้ว; ถ้าผู้ใช้กลับมาที่เบราว์เซอร์ ให้เห็นหน้าเลือก
+  });
+  location.href = "intent://relay?u=" + encodeURIComponent(j.u) + "&r=" + encodeURIComponent(j.r) +
+    "#Intent;scheme=droidweb;package=io.github.xarif09.droidweb.helper;S.browser_fallback_url=" + encodeURIComponent(none) + ";end";
+})();
+</script>
+</body>
+</html>

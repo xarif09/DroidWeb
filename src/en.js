@@ -1,6 +1,44 @@
 // คำแปลภาษาอังกฤษ — key คือข้อความไทยตามที่แสดง (ตัดช่องว่างหัวท้าย, ช่องว่างซ้อนเหลือ 1)
 // ข้อความหนึ่งประโยคอาจถูกแบ่งเป็นหลายก้อนตาม tag HTML ที่คั่น จึงมี key เป็นท่อน ๆ
 export const DICT = {
+  // ----- สแกน QR บนมือถือ / โหมดเว็บ -----
+  "สแกน QR นี้ด้วยกล้องของมือถือ": "Scan this QR with the phone's camera",
+  "มีแอปอยู่แล้ว แอปจะเปิดให้เอง กด": "If the app is installed it opens by itself: tap",
+  "ยังไม่มีแอป เลือก": "No app yet? Choose",
+  "ใช้บนเว็บ": "Use on the web",
+  "ได้จากหน้าที่เปิดขึ้น": "on the page that opens",
+  "ยังไม่มีแอป DroidWeb Helper ในเครื่องนี้": "DroidWeb Helper is not installed on this phone",
+  "มีแอปอยู่แล้ว กด “เปิดแอป DroidWeb” ได้เลย": "If you have the app, tap “Open DroidWeb”",
+  "เปิดแอป DroidWeb": "Open DroidWeb",
+  "บันทึกไฟล์": "Save",
+  "ส่งแล้ว — ดูที่หน้าเว็บบนมือถือ": "Sent — see it on the phone's web page",
+  "แอปมีเฉพาะ Android เครื่องนี้ใช้บนเว็บได้": "The app is Android only. This device can use the web version",
+  "ใช้ผ่านแอป": "Use the app",
+  "ครบทุกอย่าง": "Everything",
+  "ไม่ต้องติดตั้ง": "No install",
+  "ไฟล์ทั้งเครื่อง แอป ดูและแตะหน้าจอจาก PC และเชื่อมต่อให้เองครั้งต่อไป": "All files, apps, screen view and touch from the PC, and it reconnects by itself",
+  "ติดตั้งเสร็จ กด “เปิด” แล้วกด “อนุญาต” ในแอป · ครั้งแรก Android จะถามให้อนุญาตเบราว์เซอร์ติดตั้งแอป": "After installing, tap “Open”, then “Allow” in the app · The first time, Android asks to let the browser install apps",
+  "รับส่งไฟล์และข้อความกับ PC ได้ขณะเปิดหน้านี้ไว้ PC เห็นเฉพาะไฟล์ที่คุณเลือก": "Exchange files and text with the PC while this page is open. The PC sees only the files you pick",
+  "กดเฉพาะเมื่อ QR มาจาก PC ของคุณเอง": "Only continue if the QR came from your own PC",
+  "เปิดหน้านี้ค้างไว้ขณะรับส่ง": "Keep this page open while transferring",
+  "ส่งไฟล์ไป PC": "Send files to the PC",
+  "เลือกไฟล์หรือรูป": "Pick files or photos",
+  "ส่งข้อความไป PC": "Send text to the PC",
+  "พิมพ์หรือวางข้อความ / ลิงก์": "Type or paste text / a link",
+  "ส่งไป PC": "Send to PC",
+  "ได้รับจาก PC": "Received from the PC",
+  "ดูหน้าจอ ดูไฟล์ทั้งเครื่อง และรายการแอป ต้องใช้แอป DroidWeb Helper": "Screen view, all files and the app list need the DroidWeb Helper app",
+  "เลิกใช้บนเว็บ": "Stop using the web",
+  "ส่งแล้ว — ดูได้ที่หน้าหลักบน PC": "Sent — see it on the PC's home page",
+  "แอปหรือแท็บอื่นเชื่อมต่อแทนหน้านี้แล้ว": "The app or another tab has taken over from this page",
+  "กำลังเชื่อมต่อ…": "Connecting…",
+  "เชื่อมกับ PC แล้ว": "Connected to the PC",
+  "กำลังรอ PC…": "Waiting for the PC…",
+  "เอาออก": "Remove",
+  "ไฟล์ที่เลือกจะขึ้นในหน้าหลักและหน้าไฟล์บน PC ให้กดดาวน์โหลด": "Picked files appear on the PC's home and Files pages, ready to download",
+  "ยังไม่มี — ส่งไฟล์หรือข้อความจากหน้าหลักบน PC": "Nothing yet — send files or text from the PC's home page",
+  "เชื่อมผ่านเบราว์เซอร์ของมือถือ: เห็นเฉพาะไฟล์ที่เลือกจากมือถือ ติดตั้งแอปเพื่อใช้ครบทุกอย่าง": "Connected through the phone's browser: only files picked on the phone are visible. Install the app for everything",
+  "มือถือเครื่องนี้เชื่อมผ่านเบราว์เซอร์ จึงทำส่วนนี้ไม่ได้ — ติดตั้งแอป DroidWeb Helper บนมือถือเพื่อใช้ครบทุกอย่าง": "This phone is connected through its browser, which cannot do this — install DroidWeb Helper on the phone for everything",
   // ----- โครงหน้า / เมนู -----
   "เมนู": "Menu",
   "ภาษา / Language": "Language",
@@ -699,6 +737,7 @@ export const DICT = {
 
 // ข้อความที่มีค่าแทรก: [regex บนข้อความไทย (หลัง normalize ช่องว่าง), ข้อความอังกฤษ ($1, $2 …)]
 export const PATTERNS = [
+  [/^ได้รับ (.+)$/, "Received $1"],
   [/^ว่าง (.+) จาก (.+)$/, "$1 free of $2"],
   [/^กำลังส่ง (.+) \((\d+)\/(\d+)\)(.*)$/, "Sending $1 ($2/$3)$4"],
   [/^ส่ง (\d+) ไฟล์เข้าโฟลเดอร์ Download แล้ว$/, "Sent $1 file(s) to the Download folder"],

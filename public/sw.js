@@ -1,6 +1,6 @@
 // Service worker: ให้ DroidWeb เปิดได้แม้ไม่มีเน็ต (หลังเปิดครั้งแรกแล้ว)
 // หน้า HTML ดึงจากเน็ตก่อน (ได้เวอร์ชันใหม่เสมอ) ส่วนไฟล์ใน assets/ มีชื่อตาม hash จึง cache ได้ถาวร
-const CACHE = "droidweb-v3";
+const CACHE = "droidweb-v4";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./manifest.webmanifest", "./icon.svg"])));
@@ -39,6 +39,7 @@ self.addEventListener("fetch", (e) => {
   const mi = url.pathname.indexOf("/__media/");
   if (req.method === "GET" && url.origin === location.origin && mi >= 0) { e.respondWith(media(e, url.pathname.slice(mi + 9).split("/")[0])); return; }
   if (req.method !== "GET" || url.origin !== location.origin || url.pathname.endsWith("/bridge")) return;
+  if (url.pathname.includes("/j/")) return;   // หน้าเปิดแอปจาก QR: ไม่ใช่หน้าหลัก ห้ามเก็บทับ "./"
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((r) => {
       const copy = r.clone();

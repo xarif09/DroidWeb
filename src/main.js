@@ -1,6 +1,7 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, helperRelay, selfRelay, HERE, personalLink, parseLink } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, joinHash, helperRelay, selfRelay, HERE, personalLink, parseLink } from "./adb.js";
 import { connectAgent } from "./agent.js";
+import { WebAgent } from "./webagent.js";
 import { filesView } from "./files.js";
 const HELPER_APK = "https://github.com/xarif09/DroidWeb/releases/download/helper-latest/droidweb-helper.apk";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -81,10 +82,9 @@ function relayCard() {
     <div class="row"><button id="rlapp">เชื่อมต่อ</button></div></div>`;
   return `<div class="card" id="relaycard"><h3>จับคู่มือถือ</h3>
     <div class="row" style="align-items:flex-start"><div class="qr" data-noi18n>${qrSvg(joinLink(c.url, c.room))}</div>
-    <div style="flex:1;min-width:200px"><ol class="steps"><li>เปิดแอป <b>DroidWeb Helper</b> บนมือถือ</li>
-    <li>กด <b>สแกน QR</b> แล้วส่องกล้องมาที่ QR นี้</li>
-    <li>กด <b>อนุญาต</b> ในแอป — หน้านี้จะเชื่อมต่อให้เอง</li></ol>
-    <p class="small"><b>ยังไม่มีแอป?</b> สแกน QR นี้ด้วยกล้องของมือถือ แล้วกด “ติดตั้งแอป”</p>
+    <div style="flex:1;min-width:200px"><ol class="steps"><li>สแกน QR นี้ด้วยกล้องของมือถือ</li>
+    <li>มีแอปอยู่แล้ว แอปจะเปิดให้เอง กด <b>อนุญาต</b></li>
+    <li>ยังไม่มีแอป เลือก <b>ติดตั้งแอป</b> หรือ <b>ใช้บนเว็บ</b> ได้จากหน้าที่เปิดขึ้น</li></ol>
     <p>${st.relay ? '<span class="tag warn">กำลังรอมือถือ…</span>' : '<span class="tag warn">กำลังต่อ relay…</span>'}</p>
     <p class="small muted">QR นี้คือกุญแจเข้าถึงมือถือเครื่องนั้น อย่าส่งต่อ</p></div></div></div>`;
 }
@@ -145,20 +145,72 @@ function bindRelay() {
   });
   S.stoppers.push(stop);
 }
-/** หน้าที่มือถือเห็นหลังสแกน QR: ติดตั้งแอป แล้วแอปรับช่วงต่อ */
+/** หน้าที่มือถือเห็นหลังสแกน QR เมื่อแอปไม่ได้เปิดขึ้นมาเอง: เปิดแอป / ติดตั้งแอป / ใช้บนเว็บ */
 function joinView(el) {
   const j = S.join;
   if (!j) return VIEWS.overview(el);
-  const link = `droidweb://relay?u=${encodeURIComponent(j.u)}&r=${encodeURIComponent(j.r)}`;
-  const intent = `intent://relay?u=${encodeURIComponent(j.u)}&r=${encodeURIComponent(j.r)}#Intent;scheme=droidweb;package=io.github.xarif09.droidweb.helper;end`;
-  el.innerHTML = `<h2>เชื่อมมือถือเครื่องนี้กับ PC</h2><div class="card">
-    <ol class="steps"><li>กด “ติดตั้งแอป” แล้วเปิดไฟล์ที่ดาวน์โหลดเพื่อติดตั้ง</li><li>ติดตั้งเสร็จ กด “เปิด” แล้วกด “อนุญาต” ในแอป — เสร็จ</li></ol>
-    <div class="row"><a class="btn" id="jinst" href="${HELPER_APK}">ติดตั้งแอป</a><a class="btn ghost" id="jopen" href="${esc(intent)}">มีแอปแล้ว — เปิดแอป</a></div>
-    <p class="small muted">ครั้งแรก Android จะถามให้อนุญาตเบราว์เซอร์ติดตั้งแอป · ไม่ต้องเปิดตัวเลือกสำหรับนักพัฒนา</p></div>`;
+  if (S.webAgent) return webModeView(el);
+  const android = /Android/i.test(navigator.userAgent), noApp = new URLSearchParams(location.search).has("noapp");
+  const query = `relay?u=${encodeURIComponent(j.u)}&r=${encodeURIComponent(j.r)}`;
+  const back = location.origin + location.pathname + "?noapp=1" + joinHash(j.u, j.r);
+  const intent = `intent://${query}#Intent;scheme=droidweb;package=io.github.xarif09.droidweb.helper;S.browser_fallback_url=${encodeURIComponent(back)};end`;
+  const openBtn = (main) => `<a class="btn ${main ? "" : "ghost"}" id="jopen" href="${esc(intent)}">เปิดแอป DroidWeb</a>`;
+  const instBtn = (main) => `<a class="btn ${main ? "" : "ghost"}" id="jinst" href="${HELPER_APK}">ติดตั้งแอป</a>`;
+  el.innerHTML = `${head("เชื่อมมือถือเครื่องนี้กับ PC", android ? (noApp ? "ยังไม่มีแอป DroidWeb Helper ในเครื่องนี้" : "มีแอปอยู่แล้ว กด “เปิดแอป DroidWeb” ได้เลย") : "แอปมีเฉพาะ Android เครื่องนี้ใช้บนเว็บได้")}
+    ${android ? `<div class="card"><h3>ใช้ผ่านแอป <span class="tag ok">ครบทุกอย่าง</span></h3>
+    <p>ไฟล์ทั้งเครื่อง แอป ดูและแตะหน้าจอจาก PC และเชื่อมต่อให้เองครั้งต่อไป</p>
+    <div class="row">${noApp ? instBtn(true) + openBtn(false) : openBtn(true) + instBtn(false)}</div>
+    <p class="small muted">ติดตั้งเสร็จ กด “เปิด” แล้วกด “อนุญาต” ในแอป · ครั้งแรก Android จะถามให้อนุญาตเบราว์เซอร์ติดตั้งแอป</p></div>` : ""}
+    <div class="card"><h3>ใช้บนเว็บ <span class="tag">ไม่ต้องติดตั้ง</span></h3>
+    <p>รับส่งไฟล์และข้อความกับ PC ได้ขณะเปิดหน้านี้ไว้ PC เห็นเฉพาะไฟล์ที่คุณเลือก</p>
+    <div class="row"><button id="jweb" class="${android ? "ghost" : ""}">ใช้บนเว็บ</button></div>
+    <p class="small muted">กดเฉพาะเมื่อ QR มาจาก PC ของคุณเอง</p></div>`;
   // ฝากลิงก์เชื่อมต่อไว้ในคลิปบอร์ด: แอปที่เพิ่งติดตั้งจะอ่านเองตอนเปิดครั้งแรก ผู้ใช้จึงไม่ต้องกลับมาหน้านี้
-  const stash = () => { try { navigator.clipboard?.writeText(link).catch(() => {}); } catch {} };
-  $("#jinst").addEventListener("click", stash);
-  $("#jopen").addEventListener("click", stash);
+  if ($("#jinst")) $("#jinst").addEventListener("click", () => { try { navigator.clipboard?.writeText("droidweb://" + query).catch(() => {}); } catch {} });
+  $("#jweb").onclick = () => {
+    S.webAgent = new WebAgent(j.u, j.r, {
+      onChange: () => { if (S.view === "join") drawWebMode(); },
+      onFile: (name, blob) => { toast(`ได้รับ ${name}`, "ok"); download(name, blob); },
+    });
+    navigator.wakeLock?.request("screen").catch(() => {});
+    go("join");
+  };
+}
+/** โหมดเว็บ: โครงหน้าวาดครั้งเดียว ส่วนที่เปลี่ยนวาดใหม่ใน drawWebMode (ข้อความที่กำลังพิมพ์จึงไม่หาย) */
+function webModeView(el) {
+  const w = S.webAgent;
+  el.innerHTML = `${head("ใช้บนเว็บ", "เปิดหน้านี้ค้างไว้ขณะรับส่ง")}
+    <p id="wSt"></p>
+    <div class="card"><h3>ส่งไฟล์ไป PC</h3><div class="row"><button id="wPickB">เลือกไฟล์หรือรูป</button><input type="file" id="wPick" multiple hidden></div><div id="wOut"></div></div>
+    <div class="card"><h3>ส่งข้อความไป PC</h3><div class="htx"><textarea id="wTxt" rows="2" placeholder="พิมพ์หรือวางข้อความ / ลิงก์"></textarea><button id="wTxtGo" class="sm">ส่งไป PC</button></div></div>
+    <div class="card"><h3>ได้รับจาก PC</h3><div id="wIn"></div></div>
+    <p class="small muted">ดูหน้าจอ ดูไฟล์ทั้งเครื่อง และรายการแอป ต้องใช้แอป DroidWeb Helper</p>
+    <div class="row"><button id="wEnd" class="ghost">เลิกใช้บนเว็บ</button></div>`;
+  $("#wPickB").onclick = () => $("#wPick").click();
+  $("#wPick").onchange = (e) => { w.share([...e.target.files]); e.target.value = ""; };
+  $("#wTxtGo").onclick = () => { const t = $("#wTxt").value; if (!t.trim()) return $("#wTxt").focus(); w.sendText(t); $("#wTxt").value = ""; toast("ส่งแล้ว — ดูได้ที่หน้าหลักบน PC", "ok"); };
+  $("#wEnd").onclick = () => { w.stop(); S.webAgent = null; go("join"); };
+  $("#wOut").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) w.unshare(b.dataset.rm); };
+  $("#wIn").onclick = (e) => {
+    const s = e.target.closest("[data-save]"), c = e.target.closest("[data-copy]");
+    if (s) { const f = w.received[+s.dataset.save]; download(f.name, f.blob); }
+    if (c) guard(async () => { await navigator.clipboard.writeText(w.texts[+c.dataset.copy]); toast("คัดลอกแล้ว", "ok"); });
+  };
+  drawWebMode();
+}
+function drawWebMode() {
+  const w = S.webAgent;
+  if (!w || !$("#wSt")) return;
+  const put = (sel, html) => { const n = $(sel); if (n._html !== html) { n._html = html; n.innerHTML = html; } };
+  put("#wSt", w.state === "replaced" ? '<span class="tag warn">แอปหรือแท็บอื่นเชื่อมต่อแทนหน้านี้แล้ว</span>'
+    : w.state !== "online" ? '<span class="tag warn">กำลังเชื่อมต่อ…</span>'
+    : w.seen ? '<span class="tag ok">เชื่อมกับ PC แล้ว</span>' : '<span class="tag warn">กำลังรอ PC…</span>');
+  put("#wOut", [...w.shared].map(([p, f]) => `<div class="hmsg"><span class="nm" data-noi18n>${esc(f.name)}</span><span class="small muted" data-noi18n>${fmtSize(f.size)}</span><button class="ghost sm" data-rm="${esc(p)}">เอาออก</button></div>`).join("")
+    || '<p class="small muted">ไฟล์ที่เลือกจะขึ้นในหน้าหลักและหน้าไฟล์บน PC ให้กดดาวน์โหลด</p>');
+  put("#wIn", (w.receiving ? `<div class="hmsg"><span class="nm" data-noi18n>${esc(w.receiving.name)}</span><span class="small muted" data-noi18n>${fmtSize(w.receiving.size)}…</span></div>` : "")
+    + w.texts.map((t, i) => `<div class="hmsg"><span class="nm" data-noi18n>${esc(t)}</span><button class="ghost sm" data-copy="${i}">คัดลอก</button></div>`).join("")
+    + w.received.map((f, i) => `<div class="hmsg"><span class="nm" data-noi18n>${esc(f.name)}</span><span class="small muted" data-noi18n>${fmtSize(f.blob.size)}</span><button class="ghost sm" data-save="${i}">บันทึกไฟล์</button></div>`).join("")
+    || '<p class="small muted">ยังไม่มี — ส่งไฟล์หรือข้อความจากหน้าหลักบน PC</p>');
 }
 /** การ์ด QR สำหรับเปิด DroidWeb จากมือถือ (แสดงเฉพาะบน PC ที่มี helper) */
 function qrCard() {
@@ -600,6 +652,7 @@ VIEWS.overview = async (el) => {
     const used = i.total - i.free;
     $("#hDev").innerHTML = `<div class="hdev-top">${icon("mobile")}<div><h2 data-noi18n>${esc(i.name)}</h2><div class="small muted" data-noi18n>${i.facts.map(esc).join(" · ")}</div></div></div>
       ${i.battery >= 0 ? meter(`แบตเตอรี่${i.charging ? " ⚡" : ""}`, `${i.battery}%${i.temp ? ` · ${(i.temp / 10).toFixed(1)}°C` : ""}`, i.battery, i.battery <= 20) : ""}
+      ${d.sysinfo?.web ? '<p class="small muted">เชื่อมผ่านเบราว์เซอร์ของมือถือ: เห็นเฉพาะไฟล์ที่เลือกจากมือถือ ติดตั้งแอปเพื่อใช้ครบทุกอย่าง</p>' : ""}
       ${i.total ? meter("พื้นที่เก็บข้อมูล", `ว่าง ${fmtSize(i.free)} จาก ${fmtSize(i.total)}`, used * 100 / i.total, used / i.total > 0.9) : ""}
       ${i.files ? "" : `<p class="small"><span class="tag warn">ยังดูไฟล์ไม่ได้</span> ในแอปบนมือถือ: ตั้งค่า → สิทธิ์ของแอป → ไฟล์ → อนุญาต</p>`}
       ${d.agent ? "" : `<div class="row hdev-act"><button id="b-ss" class="ghost sm">บันทึกภาพหน้าจอ</button><button id="b-reboot" class="ghost sm">รีบูต</button><button id="b-root" class="ghost sm" title="ใช้ได้กับ emulator image แบบ Google APIs">adb root</button></div>`}`;
@@ -611,9 +664,13 @@ VIEWS.overview = async (el) => {
   });
 
   // --- รูปและวิดีโอล่าสุด ---
-  (async () => {
+  let phKey = "", dlKey = "";
+  const loadPh = async () => {
     const list = await recentIn(d, "/sdcard/DCIM/Camera", /\.(jpe?g|png|webp|heic|heif|gif|mp4|mov|mkv|3gp)$/i, 12);
     if (!alive()) return;
+    const k = list.map((f) => f.path + f.mtime).join();
+    if (k && k === phKey) return;
+    phKey = k;
     $("#hPh").innerHTML = list.map((f) => `<a href="#" class="hp" data-v="files" data-p="/sdcard/DCIM/Camera" data-f="${esc(f.name)}" title="${esc(f.name)}" data-k="${esc(f.path)}|${f.mtime}">${icon(/\.(mp4|mov|mkv|3gp)$/i.test(f.name) ? "movie" : "image")}</a>`).join("") || `<span class="muted small">ยังไม่มีรูปในโฟลเดอร์กล้อง</span>`;
     if (!d.agent) return;
     for (const a of [...$("#hPh").querySelectorAll(".hp")]) {
@@ -623,12 +680,16 @@ VIEWS.overview = async (el) => {
       if (!u) try { u = "data:image/webp;base64," + (await d.call("thumb", { path: key.slice(0, key.lastIndexOf("|")), px: 256 })).data; homeThumbs.set(key, u); } catch { continue; }
       a.innerHTML = `<img src="${u}" alt="" draggable="false">`;
     }
-  })();
+  };
+  guard(loadPh);
 
   // --- ดาวน์โหลดล่าสุด: คลิกเพื่อดึงมาเก็บที่ PC ---
   const loadDl = async () => {
     const list = await recentIn(d, "/sdcard/Download", /./, 6);
     if (!alive()) return;
+    const k = list.map((f) => f.path + f.mtime).join();
+    if (k && k === dlKey) return;
+    dlKey = k;
     $("#hDl").innerHTML = list.map((f, i) => `<a href="#" class="hf" data-i="${i}" title="ดาวน์โหลดมาที่เครื่องนี้">${icon("file")}<span class="nm" data-noi18n>${esc(f.name)}</span><span class="small muted">${fmtSize(f.size)}</span>${icon("download")}</a>`).join("") || `<span class="muted small">โฟลเดอร์ Download ว่าง</span>`;
     $("#hDl").onclick = (e) => {
       const a = e.target.closest(".hf"); if (!a) return;
@@ -638,6 +699,11 @@ VIEWS.overview = async (el) => {
     };
   };
   loadDl();
+  // มือถือที่ใช้ผ่านเว็บ: ไฟล์โผล่มาเมื่อผู้ใช้เลือกทีหลัง จึงต้องคอยดู
+  if (d.sysinfo?.web) {
+    const t = setInterval(() => { loadPh().catch(() => {}); loadDl().catch(() => {}); }, 5000);
+    S.stoppers.push(() => clearInterval(t));
+  }
 
   // --- ข้อความ: PC -> คลิปบอร์ดมือถือ, และข้อความที่กด "แชร์" มาจากมือถือ ---
   if ($("#hTxtGo")) {
@@ -645,7 +711,7 @@ VIEWS.overview = async (el) => {
       const t = $("#hTxt").value;
       if (!t.trim()) return $("#hTxt").focus();
       await d.call("clipset", { text: t });
-      $("#hTxt").value = ""; toast("ส่งแล้ว — วางบนมือถือได้เลย", "ok");
+      $("#hTxt").value = ""; toast(d.sysinfo.web ? "ส่งแล้ว — ดูที่หน้าเว็บบนมือถือ" : "ส่งแล้ว — วางบนมือถือได้เลย", "ok");
     }, e.target);
     let seen = "";
     const inbox = async () => {
@@ -914,8 +980,9 @@ const linked = parseLink(location.hash);
 if (linked) { relayCfg.set({ url: linked.u, room: linked.r }); history.replaceState(null, "", location.pathname + location.search); }
 if (SELF()) { renderHeader(); $("#warn").innerHTML = ""; }
 S.join = parseJoin(location.hash);
+if (S.join) document.documentElement.classList.add("joining");
 go(S.join ? "join" : location.hash.slice(1) || (LAN_PAGE ? "wifi" : "overview"));
-if (!IN_APP) detectLan({ auto: true });
+if (!IN_APP && !S.join) detectLan({ auto: true });
 // หน้านี้ถูกเปิดจาก server ของผู้ใช้เอง (relay): ออก QR ให้ทันทีโดยไม่ต้องตั้งค่าอะไร
 if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); renderHeader(); $("#warn").innerHTML = ""; if (!S.dev) go(S.view); } });
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });

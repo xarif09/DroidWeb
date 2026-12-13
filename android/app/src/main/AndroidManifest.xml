@@ -37,6 +37,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="droidweb" android:host="relay" />
             </intent-filter>
+            <!-- QR บนจอ PC ชี้มาที่นี่: ยืนยันเจ้าของเว็บแล้ว (assetlinks.json) กล้องจะเปิดแอปตรง ๆ โดยไม่ผ่านเบราว์เซอร์ -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="xarif09.github.io" android:pathPrefix="/DroidWeb/j/" />
+            </intent-filter>
         </activity>
         <service
             android:name=".RelayService"

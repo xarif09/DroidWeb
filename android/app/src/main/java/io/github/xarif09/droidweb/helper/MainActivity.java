@@ -346,6 +346,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         Uri d = intent == null ? null : intent.getData();
         if (d == null) return;
         intent.setData(null);
+        if ("https".equals(d.getScheme())) d = fromQr(d.toString());   // เปิดจาก QR โดยตรง (App Link)
         offer(d, true);
     }
 
