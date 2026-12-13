@@ -52,6 +52,8 @@ public class PairService extends Service {
     private static volatile String lastStatus = "";
     public static void setListener(Listener l) { listener = l; }
     public static String getLastStatus() { return lastStatus; }
+    /** เปลี่ยนภาษา: ข้อความเก่าเป็นอีกภาษา จึงล้างทิ้ง (ยกเว้นกำลังทำงานอยู่) */
+    static void forgetStatus() { if (!busy) lastStatus = ""; }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     static volatile boolean busy;   // กำลังรันคำสั่งระบบอยู่ (ห้ามปิด Wireless debugging ระหว่างนี้)
@@ -275,9 +277,8 @@ public class PairService extends Service {
 
     private void createChannel() {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("การจับคู่", "Pairing"), NotificationManager.IMPORTANCE_HIGH));
-        }
+        // เรียกซ้ำได้: ช่องเดิมจะแค่เปลี่ยนชื่อตามภาษา
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("การจับคู่", "Pairing"), NotificationManager.IMPORTANCE_HIGH));
     }
 
     private void startForegroundCompat(Notification n) {

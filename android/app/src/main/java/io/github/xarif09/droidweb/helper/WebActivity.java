@@ -52,7 +52,7 @@ public class WebActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         // บอกหน้าเว็บว่าเปิดอยู่ในแอป: หน้าเว็บจะซ่อนแถบบน เมนูเชื่อมต่อ และหน้าที่ใช้ไม่ได้บนเครื่องตัวเอง
-        s.setUserAgentString(s.getUserAgentString() + " DroidWebApp/1");
+        s.setUserAgentString(s.getUserAgentString() + " DroidWebApp/1 DroidWebLang/" + L.lang());   // ภาษาเดียวกับที่เลือกในแอป
         final String base = RelayService.url(this);
         final String host = Uri.parse(base).getHost();
         web.setWebViewClient(new WebViewClient() {

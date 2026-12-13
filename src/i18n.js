@@ -8,6 +8,9 @@ const KEY = "droidweb.lang";
 let lang = "th";
 try { lang = localStorage.getItem(KEY) || ((navigator.language || "th").toLowerCase().startsWith("th") ? "th" : "en"); } catch {}
 
+// เปิดอยู่ในแอปมือถือ: ใช้ภาษาที่เลือกไว้ในหน้าตั้งค่าของแอป
+lang = /DroidWebLang\/(th|en)/.exec(globalThis.navigator?.userAgent || "")?.[1] || lang;
+
 export const getLang = () => lang;
 export const missing = new Set(); // ข้อความไทยที่ยังไม่มีคำแปล (ไว้ตรวจตอนพัฒนา)
 

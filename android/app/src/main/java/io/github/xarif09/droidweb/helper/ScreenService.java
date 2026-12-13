@@ -196,10 +196,8 @@ public class ScreenService extends Service {
 
     static void createChannels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(CHANNEL) == null)
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("แชร์หน้าจอ", "Screen sharing"), NotificationManager.IMPORTANCE_LOW));
-        if (nm.getNotificationChannel(ASK_CHANNEL) == null)
-            nm.createNotificationChannel(new NotificationChannel(ASK_CHANNEL, L.t("คำขอดูหน้าจอ", "Screen requests"), NotificationManager.IMPORTANCE_HIGH));
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("แชร์หน้าจอ", "Screen sharing"), NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel(ASK_CHANNEL, L.t("คำขอดูหน้าจอ", "Screen requests"), NotificationManager.IMPORTANCE_HIGH));
     }
 
     /** ขอให้ผู้ใช้กด "เริ่มเลย": เปิดหน้าขออนุญาตตรง ๆ และแจ้งเตือนสำรองไว้ (กรณีระบบไม่ให้เปิดจากเบื้องหลัง) */

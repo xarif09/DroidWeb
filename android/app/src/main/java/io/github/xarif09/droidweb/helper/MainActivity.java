@@ -22,7 +22,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** หน้าจับคู่และตั้งค่าของแอป แบ่งเป็นหมวด: จับคู่ / สิทธิ์ / เกี่ยวกับแอป / ขั้นสูง (ADB) */
+/** หน้าจับคู่และตั้งค่าของแอป แบ่งเป็นหมวด: จับคู่ / สิทธิ์ / ภาษา / เกี่ยวกับแอป / ขั้นสูง (ADB) */
 public class MainActivity extends Activity implements PairService.Listener, RelayService.Listener {
     /** หน้าจัดการ (WebActivity) ขอให้เปิดตัวสแกนทันทีที่กลับมาหน้านี้ */
     static boolean pendingScan;
@@ -35,6 +35,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     private Ui.Row filesRow, touchRow, notifyRow, batteryRow;
     private TextView permNote;
     private LinearLayout home, adv;
+    private ScrollView scroll;
     private boolean hasUpdate, asking, scanFromManager, notifyAsked;
     private android.widget.Switch adbSwitch;
     private TextView adbNote;
@@ -133,7 +134,12 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         perm.addView(batteryRow.view);
         home.addView(perm);
 
-        // ---------- 3. เกี่ยวกับแอป ----------
+        // ---------- 3. ภาษา ---------- (หัวข้อสองภาษาเสมอ คนที่อ่านอีกภาษาไม่ออกจึงยังหาเจอ)
+        LinearLayout language = ui.card("ภาษา / Language", null);
+        language.addView(pairOf(languageButton("ไทย", "th"), languageButton("English", "en")));
+        home.addView(language);
+
+        // ---------- 4. เกี่ยวกับแอป ----------
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
         LinearLayout about = ui.card(L.t("เกี่ยวกับแอป", "About"), null);
@@ -147,7 +153,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         about.addView(updateButton);
         home.addView(about);
 
-        // ---------- 4. ขั้นสูง ----------
+        // ---------- 5. ขั้นสูง ----------
         LinearLayout more = ui.card(L.t("ขั้นสูง", "Advanced"),
                 L.t("สำหรับนักพัฒนา: เปิด ADB ผ่าน Wi-Fi โดยไม่ใช้สาย การใช้งานทั่วไปไม่ต้องใช้", "For developers: turn on ADB over Wi-Fi without a cable. Not needed for normal use."));
         adbSwitch = new android.widget.Switch(this);
@@ -206,18 +212,32 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
         adv.addView(ui.note(L.t("เมื่อเปิดแล้ว อุปกรณ์อื่นใน Wi-Fi วงเดียวกันจะขอเชื่อมต่อ ADB ได้ (มือถือถามอนุญาตก่อนเสมอ) จึงควรใช้ในเครือข่ายที่ไว้ใจ พอร์ตปิดเองเมื่อรีบูต",
                 "Once on, other devices on the same Wi-Fi can ask to connect by ADB (the phone always asks first), so use it on trusted networks. The port closes on reboot.")));
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.addView(root);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         Ui.fit(page);
         setContentView(page);
         showMode(savedInstanceState != null && savedInstanceState.getBoolean("adv"));
+        if (savedInstanceState != null) { final int y = savedInstanceState.getInt("y"); scroll.post(() -> scroll.scrollTo(0, y)); }
         handleLink(getIntent());
         if (fresh && RelayService.configured(this)) {
             if (!RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_START);
             fromManager = true;
             WebActivity.open(this);
         }
+    }
+
+    /** เปลี่ยนแล้วมีผลทันทีทั้งหน้านี้ หน้าจัดการ และการแจ้งเตือน */
+    private Button languageButton(String name, String lang) {
+        boolean on = lang.equals(L.lang());
+        Button b = on ? ui.tonal("✓ " + name, null) : ui.plain(name, v -> {
+            L.choose(this, lang);
+            PairService.forgetStatus();
+            if (RelayService.isRunning()) RelayService.send(this, RelayService.ACTION_START);   // วาดการแจ้งเตือนใหม่ ไม่ได้ต่อใหม่
+            recreate();
+        });
+        b.setSelected(on);
+        return b;
     }
 
     private LinearLayout column() {
@@ -263,6 +283,7 @@ public class MainActivity extends Activity implements PairService.Listener, Rela
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("adv", adv.getVisibility() == View.VISIBLE);
+        out.putInt("y", scroll.getScrollY());
     }
 
     @Override

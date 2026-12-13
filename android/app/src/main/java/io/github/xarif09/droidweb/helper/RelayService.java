@@ -46,10 +46,11 @@ public class RelayService extends Service {
 
     public interface Listener { void onRelayStatus(String text); }
     private static volatile Listener listener;
-    private static volatile String lastStatus = "";
+    /** {ไทย, อังกฤษ} เก็บทั้งคู่ไว้ เปลี่ยนภาษาแล้วสถานะปัจจุบันจึงเปลี่ยนตามได้ */
+    private static volatile String[] lastStatus = {"", ""};
     private static volatile boolean running;
     public static void setListener(Listener l) { listener = l; }
-    public static String getLastStatus() { return lastStatus; }
+    public static String getLastStatus() { String[] s = lastStatus; return L.t(s[0], s[1]); }
     public static boolean isRunning() { return running; }
 
     // ---------- ค่าที่ได้จาก QR ----------
@@ -123,7 +124,7 @@ public class RelayService extends Service {
         String action = intent == null ? ACTION_START : intent.getAction();
         createChannel();
         // ต้องเรียก startForeground ทุกครั้งที่ถูกเริ่มด้วย startForegroundService
-        startForeground(NOTE_ID, note(L.t("กำลังเชื่อมต่อ…", "Connecting…")), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+        startForeground(NOTE_ID, note(control == null ? L.t("กำลังเชื่อมต่อ…", "Connecting…") : getLastStatus()), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         if (ACTION_STOP.equals(action) || !configured(this)) { shutdown(); return START_NOT_STICKY; }
         if (http == null) {
             http = new OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).connectTimeout(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build();
@@ -138,14 +139,14 @@ public class RelayService extends Service {
     // ---------- ช่องควบคุม ----------
     private void connect() {
         if (stopped) return;
-        status(L.t("กำลังเชื่อมต่อ…", "Connecting…"));
+        status("กำลังเชื่อมต่อ…", "Connecting…");
         String name = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         Uri u = Uri.parse(url(this)).buildUpon().appendPath("device")
                 .appendQueryParameter("room", room(this)).appendQueryParameter("name", name).build();
         control = http.newWebSocket(new Request.Builder().url(u.toString()).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response r) {
                 backoff = 2;
-                status(L.t("พร้อมใช้งาน — เชื่อมกับ PC แล้ว", "Ready — linked to the PC"));
+                status("พร้อมใช้งาน — เชื่อมกับ PC แล้ว", "Ready — linked to the PC");
             }
             @Override public void onMessage(WebSocket ws, String text) {
                 try {
@@ -153,22 +154,22 @@ public class RelayService extends Service {
                     if ("open".equals(m.optString("type"))) { final String conn = m.getString("conn"); pumps.execute(() -> bridge(ws, conn)); }
                 } catch (Exception ignored) {}
             }
-            @Override public void onClosed(WebSocket ws, int code, String reason) { lost(ws, code == 4000 ? L.t("มีเครื่องอื่นใช้ QR เดียวกันเข้ามาแทน", "Another device took over with the same QR") : null, code == 4000); }
+            @Override public void onClosed(WebSocket ws, int code, String reason) { lost(ws, code == 4000 ? new String[]{"มีเครื่องอื่นใช้ QR เดียวกันเข้ามาแทน", "Another device took over with the same QR"} : null, code == 4000); }
             @Override public void onFailure(WebSocket ws, Throwable t, Response r) {
                 boolean denied = r != null && r.code() == 401;
-                lost(ws, denied ? L.t("relay ไม่รับ QR นี้ — สแกน QR ใหม่จาก PC", "The relay rejected this QR — scan a new one from the PC") : null, denied);
+                lost(ws, denied ? new String[]{"relay ไม่รับ QR นี้ — สแกน QR ใหม่จาก PC", "The relay rejected this QR — scan a new one from the PC"} : null, denied);
             }
         });
     }
 
     /** ช่องควบคุมหลุด: ลองใหม่เป็นระยะ ยกเว้นกรณีที่ลองไปก็ไม่มีประโยชน์ */
-    private void lost(WebSocket ws, String fatal, boolean giveUp) {
+    private void lost(WebSocket ws, String[] fatal, boolean giveUp) {
         main.post(() -> {
             if (control != ws) return;
             control = null;
             if (stopped) return;
-            if (giveUp) { status(fatal); shutdown(); return; }
-            status(L.t("ไม่มีอินเทอร์เน็ตหรือต่อเซิร์ฟเวอร์ไม่ได้ — จะลองใหม่ใน ", "No internet or server unreachable — retrying in ") + backoff + L.t(" วินาที", " s"));
+            if (giveUp) { status(fatal[0], fatal[1]); shutdown(); return; }
+            status("ไม่มีอินเทอร์เน็ตหรือต่อเซิร์ฟเวอร์ไม่ได้ — จะลองใหม่ใน " + backoff + " วินาที", "No internet or server unreachable — retrying in " + backoff + " s");
             main.postDelayed(this::connect, backoff * 1000L);
             backoff = Math.min(backoff * 2, 60);
         });
@@ -205,7 +206,7 @@ public class RelayService extends Service {
                     s.connect(new InetSocketAddress("127.0.0.1", PairService.TCP_PORT), 3000);
                 } catch (Exception e) {
                     closeQuietly(s);
-                    status(L.t("PC ขอใช้โหมดขั้นสูง แต่ ADB ผ่าน Wi-Fi ยังปิดอยู่", "The PC asked for advanced mode but ADB over Wi-Fi is off"));
+                    status("PC ขอใช้โหมดขั้นสูง แต่ ADB ผ่าน Wi-Fi ยังปิดอยู่", "The PC asked for advanced mode but ADB over Wi-Fi is off");
                     throw e;
                 }
                 s.setTcpNoDelay(true);
@@ -240,8 +241,9 @@ public class RelayService extends Service {
     private static void closeQuietly(Socket s) { try { s.close(); } catch (Exception ignored) {} }
 
     // ---------- สถานะ ----------
-    private void status(String text) {
-        lastStatus = text;
+    private void status(String th, String en) {
+        lastStatus = new String[]{th, en};
+        final String text = L.t(th, en);
         main.post(() -> {
             Listener l = listener;
             if (l != null) l.onRelayStatus(text);
@@ -258,7 +260,7 @@ public class RelayService extends Service {
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
         Listener l = listener;
-        if (l != null) main.post(() -> l.onRelayStatus(lastStatus));
+        if (l != null) main.post(() -> l.onRelayStatus(getLastStatus()));
     }
 
     @Override
@@ -274,9 +276,8 @@ public class RelayService extends Service {
 
     private void createChannel() {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("ผ่านอินเทอร์เน็ต", "Over the internet"), NotificationManager.IMPORTANCE_LOW));
-        }
+        // เรียกซ้ำได้: ช่องเดิมจะแค่เปลี่ยนชื่อตามภาษา
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, L.t("ผ่านอินเทอร์เน็ต", "Over the internet"), NotificationManager.IMPORTANCE_LOW));
     }
 
     private Notification note(String text) {

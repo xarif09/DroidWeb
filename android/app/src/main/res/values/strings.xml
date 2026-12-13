@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DroidWeb Helper</string>
-    <string name="a11y_desc">ให้ PC ที่คุณเชื่อมไว้ผ่าน DroidWeb แตะ ปัด และกดปุ่มย้อนกลับบนมือถือเครื่องนี้ได้ ใช้เฉพาะตอนที่คุณเปิดดูหน้าจอจาก PC</string>
-    <string name="share_to_pc">ส่งไป PC (DroidWeb)</string>
+    <string name="a11y_desc">Lets the PC you linked through DroidWeb tap, swipe and press Back on this phone. Used only while you are viewing the screen from the PC.</string>
+    <string name="share_to_pc">Send to PC (DroidWeb)</string>
 </resources>
