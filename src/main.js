@@ -290,7 +290,7 @@ document.addEventListener("click", (e) => {
 function renderHeader() {
   const st = $("#conn");
   st.innerHTML = S.dev
-    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : S.via === "app" ? "ผ่านแอป" : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
+    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : S.via === "app" ? (S.dev.lan ? "ตรงใน Wi-Fi" : "ผ่านแอป") : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
     : `<span class="dot"></span><span class="muted">ยังไม่ได้เชื่อมต่อ</span>${S.view === "pair" ? "" : `<button id="btn-pair">${icon("qr")}<span>จับคู่มือถือ</span></button>`}`;
   $("#btn-pair")?.addEventListener("click", () => go(LAN_PAGE ? "wifi" : "pair"));
   $("#btn-disc")?.addEventListener("click", async () => { await S.dev?.close(); });
@@ -304,7 +304,11 @@ async function onDevice(dev, via) {
   const adb = dev.adb;
   S.dev = dev;
   S.via = via;
-  if (dev.agent) S.devName = dev.name;
+  if (dev.agent) {
+    S.devName = dev.name;
+    dev.onLan = () => { if (S.dev === dev) renderHeader(); };
+    dev.startLan(dev.sysinfo, IN_APP);
+  }
   else try { S.devName = `${await S.dev.getProp("ro.product.manufacturer")} ${await S.dev.getProp("ro.product.model")}`; } catch { S.devName = adb.serial; }
   if (via === "wifi") { const [h, p] = adb.serial.split(":"); known.save(h, +p, S.devName); }
   toast("เชื่อมต่อแล้ว: " + S.devName + (via === "wifi" ? " (Wi-Fi)" : ""), "ok");

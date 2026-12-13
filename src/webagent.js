@@ -130,7 +130,7 @@ export class WebAgent {
       }
       case "thumb": {
         const f = this.shared.get(path);
-        return f ? { ok: true, data: await thumb(f, Math.max(48, Math.min(req.px || 256, 512))) } : { ok: false, error: "not_found" };
+        return f ? { ok: true, data: await thumb(f, Math.max(48, Math.min(req.px || 256, 2048))) } : { ok: false, error: "not_found" };
       }
       case "clipset": this.texts = [String(req.text), ...this.texts].slice(0, 10); this.onChange(); return { ok: true };
       case "inbox": return { ok: true, items: this.outbox };
@@ -162,5 +162,5 @@ async function webInfo() {
   const n = deviceName();
   const b = await navigator.getBattery?.().catch(() => null);
   return { manufacturer: "", model: n.label, release: n.release, abi: "", battery: b ? Math.round(b.level * 100) : -1, charging: !!b?.charging,
-    screen: `${Math.round(screen.width * devicePixelRatio)}x${Math.round(screen.height * devicePixelRatio)}`, storageAccess: true, range: true, find: true, clip: true };
+    screen: `${Math.round(screen.width * devicePixelRatio)}x${Math.round(screen.height * devicePixelRatio)}`, storageAccess: true, range: true, find: true, clip: true, preview: true };
 }

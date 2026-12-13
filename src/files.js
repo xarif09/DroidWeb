@@ -25,6 +25,21 @@ const pj = (dir, n) => (dir.endsWith("/") ? dir : dir + "/") + n;
 const parent = (p) => p.replace(/\/[^/]+\/?$/, "") || "/";
 const base = (p) => p.split("/").filter(Boolean).pop() || "/";
 const thumbCache = new Map(); // path|mtime -> URL ของรูปย่อ (อยู่ตลอดอายุหน้าเว็บ)
+// รูปพรีวิวขนาดพอดีจอ ให้มือถือย่อมาให้ (ราว 0.2 MB แทนต้นฉบับหลาย MB) เก็บไว้ 40 รูปล่าสุด
+const PREVIEW_PX = 1600, previews = new Map();
+function screenSize(d, path, mtime) {
+  const key = `${path}|${mtime}`;
+  let p = previews.get(key);
+  if (!p) {
+    p = d.call("thumb", { path, px: PREVIEW_PX }).then((r) => "data:image/webp;base64," + r.data);
+    previews.set(key, p);
+    p.catch(() => previews.delete(key));
+    if (previews.size > 40) previews.delete(previews.keys().next().value);
+  }
+  return p;
+}
+/** ย่อก่อนแสดง: รูปถ่ายที่ใหญ่พอให้คุ้ม และ HEIC ซึ่งเบราว์เซอร์เปิดเองไม่ได้ (GIF/SVG ต้องใช้ต้นฉบับ) */
+const canPreview = (d, x) => !!(d.agent && d.sysinfo?.preview) && (/[.](heic|heif)$/i.test(x.name) || (/[.](jpe?g|png|webp|bmp|avif)$/i.test(x.name) && x.size > 300 * 1024));
 let clip = null;              // { cut, dir, names } ของที่คัดลอก/ตัดไว้ (อยู่ข้ามการเปลี่ยนหน้า)
 
 export function filesView(el, h) {
@@ -228,7 +243,7 @@ export function filesView(el, h) {
         } catch { /* ข้ามไฟล์ที่ทำรูปย่อไม่ได้ */ }
       }
     };
-    await Promise.all([work(), work(), work()]);
+    await Promise.all(Array.from({ length: d.agent ? 6 : 3 }, work));
   };
 
   // ---------- หน้าต่างเล็ก ----------
@@ -349,7 +364,7 @@ export function filesView(el, h) {
     const at = sibs.findIndex((s) => s.name === x.name);
     const b = dialog(`<div class="ql-bar"><b data-noi18n>${esc(x.name)}</b><span class="muted small" data-noi18n>${fmtSize(x.size)}</span><span class="fx-gap"></span>
       <button class="icon-btn" data-q="prev" title="ไฟล์ก่อนหน้า" ${at > 0 ? "" : "disabled"}>${icon("back")}</button><button class="icon-btn" data-q="next" title="ไฟล์ถัดไป" ${at >= 0 && at < sibs.length - 1 ? "" : "disabled"}>${icon("forward")}</button>
-      <button class="icon-btn" data-q="dl" title="ดาวน์โหลด">${icon("download")}</button><button class="icon-btn" data-q="x" title="ปิด">${icon("close")}</button></div>
+      <button class="ghost sm" data-q="full" hidden>ดูขนาดเต็ม</button><button class="icon-btn" data-q="dl" title="ดาวน์โหลด">${icon("download")}</button><button class="icon-btn" data-q="x" title="ปิด">${icon("close")}</button></div>
       <div class="ql-body" id="qlBody"><div class="muted" id="qlMsg">กำลังโหลด…</div></div>`, true);
     let url = null, alive = true, release = null;
     const end = () => { alive = false; if (url) URL.revokeObjectURL(url); release?.(); closeModal(); document.removeEventListener("keydown", key, true); };
@@ -361,6 +376,30 @@ export function filesView(el, h) {
     const body = b.querySelector("#qlBody"), msg = (t) => { body.innerHTML = `<div class="ql-none">${icon(ic, "big")}<div>${t}</div></div>`; };
     if (!playable) return msg(`<span>${label}</span> — <span>เปิดดูบนหน้าเว็บไม่ได้ กดปุ่มดาวน์โหลดด้านบนแทน</span>`);
     if (isText && x.size > 2 * 1048576) return msg("ไฟล์ข้อความใหญ่เกิน 2 MB — กดปุ่มดาวน์โหลดด้านบนแทน");
+    if (cls === "t-img" && canPreview(d, x)) {
+      const path = pj(dir, x.name), small = thumbCache.get(`${path}|${x.mtime}`);
+      if (small) body.innerHTML = `<img src="${small}" alt="" class="ql-blur">`;   // มีรูปย่ออยู่แล้ว: เห็นทันทีระหว่างรอ
+      const u = await screenSize(d, path, x.mtime).catch(() => null);
+      if (!alive) return;
+      if (u) {
+        body.innerHTML = `<img src="${u}" alt="">`;
+        // โหลดรูปข้าง ๆ ไว้ก่อน กดลูกศรแล้วขึ้นทันที
+        for (const n of [sibs[at + 1], sibs[at - 1]]) if (n && canPreview(d, n)) screenSize(d, pj(dir, n.name), n.mtime).catch(() => {});
+        if (/^(heic|heif)$/.test(e)) return;
+        const full = b.querySelector('[data-q="full"]');
+        full.hidden = false;
+        await new Promise((r) => (full.onclick = r));
+        if (!alive) return;
+        full.disabled = true;
+        const big = await d.pull(path, (got) => { if (alive) full.textContent = Math.round(got * 100 / x.size) + "%"; });
+        if (!alive) return;
+        full.hidden = true;
+        url = URL.createObjectURL(new Blob([big], { type: MIME[e] || "" }));
+        body.innerHTML = `<img src="${url}" alt="">`;
+        return;
+      }
+      body.innerHTML = `<div class="muted" id="qlMsg">กำลังโหลด…</div>`;
+    }
     if (/^(heic|heif)$/.test(e)) return msg("เบราว์เซอร์เปิดรูป HEIC ไม่ได้ — กดปุ่มดาวน์โหลดด้านบนแทน");
     const bad = () => msg("เบราว์เซอร์เล่นไฟล์ชนิดนี้ไม่ได้ — กดปุ่มดาวน์โหลดด้านบนแทน");
     // วิดีโอ/เพลง: เล่นแบบสตรีม (ดึงทีละช่วง เริ่มเล่นทันที กรอได้) ถ้าทำไม่ได้จึงค่อยดึงทั้งไฟล์

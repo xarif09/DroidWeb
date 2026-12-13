@@ -2,6 +2,8 @@
 // แต่ละคำขอ = WebSocket หนึ่งเส้นผ่าน relay: ส่ง JSON {op,...} แล้วรับผลเป็น JSON และ/หรือข้อมูล binary
 // AgentDevice มีหน้าตาเหมือน Device ใน adb.js เพื่อให้หน้าต่าง ๆ ใช้ร่วมกันได้ (sh ทำงานด้วยสิทธิ์ของแอป ไม่ใช่สิทธิ์ adb)
 
+import { openLan, LAN_OPS } from "./lan.js";
+
 const wsBase = (base) => base.replace(/^http/i, "ws");
 
 export class AgentDevice {
@@ -17,8 +19,42 @@ export class AgentDevice {
     this._done = done;
   }
 
-  /** เปิดคำขอหนึ่งรายการ; คืน { ws, next() } โดย next() ให้ข้อความถัดไป (object จาก JSON หรือ Uint8Array) หรือ null เมื่อปิด */
-  _open(req) {
+  /** เปิดคำขอหนึ่งรายการ: ตรงใน Wi-Fi ถ้าทำได้ ไม่งั้นผ่าน relay */
+  async _open(req) {
+    if (this.lan && LAN_OPS.has(req.op)) {
+      try { return Object.assign(await openLan(this.lan, this.room, req), { lan: true }); }
+      catch { this._lanLost(); }
+    }
+    return this._openRelay(req);
+  }
+  _setLan(addr) { if (this.lan !== addr) { this.lan = addr; this.onLan?.(); } }
+  _lanLost() { this._setLan(null); this._lanTries = 0; }
+
+  /** หาทางตรงในวงเดียวกันอยู่เบื้องหลัง (ครั้งแรกเบราว์เซอร์อาจถามอนุญาต) หลุดแล้วหาใหม่ ไม่เจอหลายครั้งก็เลิก */
+  startLan(info, inApp) {
+    const probe = async (i) => {
+      const list = inApp ? (i.lanPort ? ["127.0.0.1:" + i.lanPort] : []) : i.lan || [];
+      const addr = await Promise.any(list.map(async (a) => {
+        const c = await openLan(a, this.room, { op: "info" }, 60000), m = await c.next();
+        c.ws.close();
+        if (!m?.ok) throw new Error("no");
+        return a;
+      })).catch(() => null);
+      if (addr && !this._closed) this._setLan(addr);
+    };
+    if (!info.lanPort || !globalThis.crypto?.subtle) return;
+    this._lanTries = 0;
+    let busy = true;
+    probe(info).finally(() => (busy = false));
+    this._lanTimer = setInterval(async () => {
+      if (busy || this.lan || document.hidden || this._lanTries >= 5) return;
+      busy = true; this._lanTries++;
+      try { await probe(await this.info()); } catch {} finally { busy = false; }
+    }, 20000);
+  }
+
+  /** ผ่าน relay; คืน { ws, next() } โดย next() ให้ข้อความถัดไป (object จาก JSON หรือ Uint8Array) หรือ null เมื่อปิด */
+  _openRelay(req) {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(wsBase(this.base) + "/client?room=" + encodeURIComponent(this.room));
       ws.binaryType = "arraybuffer";
@@ -50,6 +86,7 @@ export class AgentDevice {
     const c = await this._open({ op, ...args });
     try {
       const m = await c.next();
+      if (!m && c.lan) { this._lanLost(); return this.call(op, args); }   // ทางตรงหลุดกลางคัน: ขอใหม่ผ่าน relay
       if (!m || m instanceof Uint8Array) throw new Error("มือถือไม่ตอบ");
       if (!m.ok) throw new Error(explain(m.error));
       return m;
@@ -64,6 +101,7 @@ export class AgentDevice {
     try {
       for (;;) {
         const m = await c.next();
+        if (!m && c.lan) { this._lanLost(); return this._bytes(req, onProgress); }
         if (!m) throw new Error("การเชื่อมต่อหลุดระหว่างรับข้อมูล");
         if (m instanceof Uint8Array) { parts.push(m); total += m.length; onProgress?.(total); continue; }
         if (m.ok === false) throw new Error(explain(m.error));
@@ -125,7 +163,7 @@ export class AgentDevice {
     } finally { try { c.ws.close(); } catch {} }
   }
 
-  async close() { this._done(); }
+  async close() { this._closed = true; clearInterval(this._lanTimer); this._done(); }
 }
 
 function explain(code) {

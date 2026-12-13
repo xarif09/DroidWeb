@@ -73,6 +73,25 @@ public class RelayService extends Service {
     private boolean stopped;
     private int backoff = 2;
 
+    /** ทางลัดใน Wi-Fi วงเดียวกัน (เฉพาะคำขอแบบอ่าน) — ที่อยู่แจ้งให้ PC ทราบผ่าน relay ใน info */
+    static volatile LanServer lan;
+    private static final java.util.Set<String> LAN_OPS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "info", "ls", "read", "thumb", "find", "du", "apps", "icons", "apkpaths", "inbox"));
+
+    private void startLan() {
+        if (lan != null) return;
+        final Context c = getApplicationContext();
+        LanServer s = new LanServer(() -> room(c), (json, ws) -> {
+            String op;
+            try { op = new JSONObject(json).optString("op"); } catch (Exception e) { return; }
+            if (LAN_OPS.contains(op)) new Agent(c, ws).start(json);
+            else ws.send("{\"ok\":false,\"error\":\"not_on_lan\"}");
+        });
+        s.start();
+        lan = s;
+    }
+    private static void stopLan() { LanServer s = lan; lan = null; if (s != null) s.stop(); }
+
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override
@@ -87,6 +106,7 @@ public class RelayService extends Service {
         }
         stopped = false;
         running = true;
+        startLan();
         if (control == null) connect();
         return START_STICKY;
     }
@@ -208,6 +228,7 @@ public class RelayService extends Service {
     private void shutdown() {
         stopped = true;
         running = false;
+        stopLan();
         main.removeCallbacksAndMessages(null);
         if (control != null) { control.close(1000, null); control = null; }
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -220,6 +241,7 @@ public class RelayService extends Service {
     public void onDestroy() {
         stopped = true;
         running = false;
+        stopLan();
         if (control != null) control.cancel();
         pumps.shutdownNow();
         if (http != null) http.dispatcher().executorService().shutdown();

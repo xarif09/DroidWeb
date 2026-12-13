@@ -361,6 +361,7 @@ pre.code { background: var(--surface-high); padding: 14px; border-radius: 16px; 
 .ql-bar { display: flex; align-items: center; gap: 8px; padding: 2px 4px 6px 10px; min-width: 0; } .ql-bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ql-body { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--surface-low); border-radius: 16px; overflow: hidden; }
 .ql-body img, .ql-body video { max-width: 100%; max-height: 100%; } .ql-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.ql-body img.ql-blur { width: 100%; height: 100%; object-fit: contain; filter: blur(6px); }
 .ql-text { align-self: stretch; width: 100%; margin: 0; padding: 14px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
 .ql-none { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px; text-align: center; color: var(--on-surface-variant); } .ql-none .ic { width: 72px; height: 72px; } .ql-none audio { width: min(520px, 80vw); }
 @media (max-width: 700px) {

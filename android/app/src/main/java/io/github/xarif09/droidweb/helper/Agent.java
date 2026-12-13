@@ -196,6 +196,9 @@ final class Agent {
         } catch (Throwable ignored) {}
         o.put("storageAccess", Environment.isExternalStorageManager());
         o.put("touch", InputService.instance != null).put("screenOn", ScreenService.active());
+        LanServer lan = RelayService.lan;
+        if (lan != null) o.put("lan", new JSONArray(lan.addresses())).put("lanPort", lan.port());
+        o.put("preview", true);
         o.put("range", true).put("find", true).put("clip", true);   // ความสามารถที่หน้าเว็บตรวจก่อนใช้ (แอปรุ่นเก่าไม่มี)
         return o;
     }
@@ -324,13 +327,15 @@ final class Agent {
     /** รูปย่อของรูปภาพ/วิดีโอ/เพลง เป็น WebP (base64) ให้หน้าเว็บแสดงโดยไม่ต้องดึงไฟล์เต็ม */
     private JSONObject thumb(File f, int px) throws Exception {
         if (!f.canRead()) return fail(why(f));
-        px = Math.max(48, Math.min(px, 512));
+        px = Math.max(48, Math.min(px, 2048));
         android.util.Size size = new android.util.Size(px, px);
         String n = f.getName().toLowerCase(java.util.Locale.ROOT);
         android.graphics.Bitmap bm;
         try {
             if (n.matches(".*\\.(mp4|mkv|mov|webm|3gp|m4v|avi)$")) bm = android.media.ThumbnailUtils.createVideoThumbnail(f, size, null);
             else if (n.matches(".*\\.(mp3|m4a|aac|flac|ogg|opus|wav)$")) bm = android.media.ThumbnailUtils.createAudioThumbnail(f, size, null);
+            // รูปพรีวิวขนาดใหญ่: ย่อจากต้นฉบับเอง เพราะ ThumbnailUtils จะหยิบรูปจิ๋วที่ฝังมากับไฟล์ซึ่งเบลอ
+            else if (px > 512) bm = preview(f, px);
             else bm = android.media.ThumbnailUtils.createImageThumbnail(f, size, null);
         } catch (Throwable e) { return fail("no_thumb"); }
         if (bm == null) return fail("no_thumb");
@@ -338,6 +343,14 @@ final class Agent {
         bm.compress(android.graphics.Bitmap.CompressFormat.WEBP_LOSSY, 72, out);
         bm.recycle();
         return ok().put("data", android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP));
+    }
+
+    private static android.graphics.Bitmap preview(File f, int px) throws Exception {
+        return android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(f), (d, info, src) -> {
+            d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            int w = info.getSize().getWidth(), h = info.getSize().getHeight(), big = Math.max(w, h);
+            if (big > px) d.setTargetSize(Math.max(1, Math.round((float) w * px / big)), Math.max(1, Math.round((float) h * px / big)));
+        });
     }
 
     private static boolean deleteAll(File f) {
