@@ -182,6 +182,7 @@ export function filesView(el, h) {
     return head + `<div class="meta">${x.dir ? "" : fmtSize(x.size)}</div></div>`;
   };
   const emptyBox = `<div class="fx-empty">${icon("folder", "big")}<div>โฟลเดอร์ว่าง หรือไม่มีสิทธิ์อ่าน</div></div>`;
+  let slide = 0;
   const render = () => {
     const parts = cwd.split("/").filter(Boolean);
     $("#fxCrumbs").innerHTML = `<a href="#" data-p="/">/</a>` + parts.map((p, i) => `${icon("chevron", "sm")}<a href="#" data-p="/${esc(parts.slice(0, i + 1).join("/"))}"${p === "sdcard" ? "" : " data-noi18n"}>${esc(p === "sdcard" ? "ที่เก็บข้อมูลภายใน" : p)}</a>`).join("");
@@ -194,9 +195,15 @@ export function filesView(el, h) {
     if (view === "cols") {
       const one = picked().length === 1 && !picked()[0].dir ? picked()[0] : null;
       main.className = "fx-main fx-cols";
-      main.innerHTML = cols.map((c, ci) => `<div class="fx-col${ci === active ? " act" : ""}" data-col="${ci}">${shown(c).map((x) => item(x, ci, "col")).join("") || emptyBox}</div>`).join("")
+      // วาดใหม่แล้วต้องอยู่ที่เดิม: จำตำแหน่งเลื่อนของแต่ละคอลัมน์ตามโฟลเดอร์
+      const tops = new Map([...main.querySelectorAll(".fx-col[data-path]")].map((n) => [n.dataset.path, n.scrollTop])), left = main.scrollLeft;
+      main.innerHTML = cols.map((c, ci) => `<div class="fx-col${ci === active ? " act" : ""}" data-col="${ci}" data-path="${esc(c.path)}">${shown(c).map((x) => item(x, ci, "col")).join("") || emptyBox}</div>`).join("")
         + (one ? `<div class="fx-col fx-prev">${preview(one, cur().path)}</div>` : "");
-      main.scrollLeft = main.scrollWidth;
+      main.querySelectorAll(".fx-col[data-path]").forEach((n) => { n.scrollTop = tops.get(n.dataset.path) || 0; });
+      main.scrollTo({ left, behavior: "instant" });
+      // เลื่อนไปคอลัมน์ขวาสุด ; คลิกไฟล์ให้รอก่อน ไม่งั้นไฟล์ขยับหนีเมาส์ระหว่างดับเบิลคลิก
+      clearTimeout(slide);
+      slide = setTimeout(() => { main.scrollLeft = main.scrollWidth; }, one ? 450 : 0);
     } else {
       const c = cols[0], rows = c ? shown(c) : [];
       main.className = "fx-main " + (view === "icons" ? "fx-icons" : "fx-list");

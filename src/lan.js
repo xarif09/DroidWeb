@@ -1,7 +1,7 @@
 // ทางลัดใน Wi-Fi วงเดียวกัน: ขอข้อมูลตรงจากแอปบนมือถือ ไม่อ้อมผ่าน relay (รูปแบบข้อมูลอธิบายไว้ใน LanServer.java)
 // ใช้ได้กับ Chrome/Edge รุ่นที่ให้หน้า https คุยกับเครื่องในบ้านได้เมื่อผู้ใช้อนุญาต เบราว์เซอร์อื่นจะใช้ relay ตามเดิม
 
-/** คำขอแบบอ่านอย่างเดียวเท่านั้นที่ไปทางนี้ */
+/** คำขอแบบอ่าน: ส่งซ้ำได้ไม่เสียหาย หลุดแล้วขอใหม่ได้เอง (คำขออื่นต้องมี boot กันถูกดักไปส่งซ้ำ) */
 export const LAN_OPS = new Set(["info", "ls", "read", "thumb", "find", "du", "apps", "icons", "apkpaths", "inbox"]);
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -11,15 +11,25 @@ const keyOf = (room) => {
   return keys.get(room);
 };
 
-/** ส่งคำขอไปที่ addr (ip:port) ; คืน { ws:{close}, next() } แบบเดียวกับช่องผ่าน relay ; wait = เวลารอให้เริ่มตอบ (ms) */
-export async function openLan(addr, room, req, wait = 2500) {
+/** เบราว์เซอร์ให้หน้านี้คุยกับเครื่องในบ้านหรือไม่: "granted" | "prompt" | "denied" | null (เบราว์เซอร์ไม่มีสิทธิ์ชนิดนี้) */
+export async function lanPermission() {
+  for (const name of ["local-network", "local-network-access"])
+    try { return (await navigator.permissions.query({ name })).state; } catch {}
+  return null;
+}
+
+/** ส่งคำขอไปที่ addr (ip:port) ; คืน { ws:{close}, next() } แบบเดียวกับช่องผ่าน relay
+ *  wait = เวลารอให้เริ่มตอบ (ms) ; boot = รหัสรอบของแอป (จาก ping) ต้องมีเมื่อคำขอแก้ไขข้อมูล ; data = ข้อมูลแนบ */
+export async function openLan(addr, room, req, { wait = 2500, boot, data } = {}) {
   const key = await keyOf(room), iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(req))));
+  let plain = enc.encode(JSON.stringify(req) + (data ? "\n" : ""));
+  if (data) { const p = new Uint8Array(plain.length + data.length); p.set(plain); p.set(data, plain.length); plain = p; }
+  const ct = new Uint8Array(await crypto.subtle.encrypt(boot ? { name: "AES-GCM", iv, additionalData: enc.encode(boot) } : { name: "AES-GCM", iv }, key, plain));
   const body = new Uint8Array(12 + ct.length);
   body.set(iv); body.set(ct, 12);
   const ac = new AbortController(), timer = setTimeout(() => ac.abort(), wait);
   let res;
-  try { res = await fetch(`http://${addr}/`, { method: "POST", body, signal: ac.signal, targetAddressSpace: "local", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }); }
+  try { res = await fetch(`http://${addr}/`, { method: "POST", body, signal: ac.signal, ...(addr.startsWith("127.") ? {} : { targetAddressSpace: "local" }), cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }); }
   finally { clearTimeout(timer); }
   if (!res.ok) throw new Error("lan " + res.status);
 

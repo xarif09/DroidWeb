@@ -73,22 +73,46 @@ public class RelayService extends Service {
     private boolean stopped;
     private int backoff = 2;
 
-    /** ทางลัดใน Wi-Fi วงเดียวกัน (เฉพาะคำขอแบบอ่าน) — ที่อยู่แจ้งให้ PC ทราบผ่าน relay ใน info */
+    /** ทางลัดใน Wi-Fi วงเดียวกัน — LAN_OPS คือคำขอที่ส่งซ้ำได้โดยไม่เสียหาย ที่เหลือต้องผ่านการกันส่งซ้ำของ LanServer — ที่อยู่แจ้งให้ PC ทราบผ่าน relay ใน info */
     static volatile LanServer lan;
     private static final java.util.Set<String> LAN_OPS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "info", "ls", "read", "thumb", "find", "du", "apps", "icons", "apkpaths", "inbox"));
+            "info", "ls", "read", "thumb", "find", "du", "apps", "icons", "apkpaths", "inbox", "screen", "input"));
 
     private void startLan() {
         if (lan != null) return;
         final Context c = getApplicationContext();
-        LanServer s = new LanServer(() -> room(c), (json, ws) -> {
-            String op;
-            try { op = new JSONObject(json).optString("op"); } catch (Exception e) { return; }
-            if (LAN_OPS.contains(op)) new Agent(c, ws).start(json);
-            else ws.send("{\"ok\":false,\"error\":\"not_on_lan\"}");
+        final java.util.Map<String, Upload> uploads = new java.util.concurrent.ConcurrentHashMap<>();
+        LanServer s = new LanServer(() -> room(c), (json, data, once, ws) -> {
+            JSONObject m = new JSONObject(json);
+            String op = m.optString("op"), up = m.optString("up");
+            LanServer me = lan;
+            if ("ping".equals(op)) { ws.send(new JSONObject().put("ok", true).put("boot", me == null ? "" : me.boot()).toString()); return; }
+            if (!once && !LAN_OPS.contains(op)) { ws.send("{\"ok\":false,\"error\":\"not_on_lan\"}"); return; }
+            if ("chunk".equals(op)) {   // ข้อมูลไฟล์ของ write ที่เปิดค้างอยู่ ; ผลสุดท้ายตอบกลับทางคำขอ write เดิม
+                Upload u = uploads.get(up);
+                if (u == null) { ws.send("{\"ok\":false,\"error\":\"not_on_lan\"}"); return; }
+                u.last = System.currentTimeMillis();
+                if (data.length > 0) u.agent.onBytes(ByteString.of(data, 0, data.length));
+                if (m.optBoolean("end")) u.agent.onText("{\"end\":true}");
+                ws.send("{\"ok\":true}");
+                return;
+            }
+            Agent a = new Agent(c, ws, true);
+            if (!"write".equals(op)) { a.start(json); return; }
+            Upload u = new Upload(a);
+            uploads.put(up, u);
+            try {
+                a.start(json);
+                while (a.uploading() && System.currentTimeMillis() - u.last < 60000) Thread.sleep(20);
+            } finally { uploads.remove(up); a.close(); }
         });
         s.start();
         lan = s;
+    }
+    private static final class Upload {
+        final Agent agent;
+        volatile long last = System.currentTimeMillis();
+        Upload(Agent a) { agent = a; }
     }
     private static void stopLan() { LanServer s = lan; lan = null; if (s != null) s.stop(); }
 

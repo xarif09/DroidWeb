@@ -1,6 +1,22 @@
 // คำแปลภาษาอังกฤษ — key คือข้อความไทยตามที่แสดง (ตัดช่องว่างหัวท้าย, ช่องว่างซ้อนเหลือ 1)
 // ข้อความหนึ่งประโยคอาจถูกแบ่งเป็นหลายก้อนตาม tag HTML ที่คั่น จึงมี key เป็นท่อน ๆ
 export const DICT = {
+  "ดูที่มือถือ:": "On the phone:",
+  "กด “เริ่มเลย” ที่หน้าต่างแชร์หน้าจอ (ถ้าไม่เห็นหน้าต่าง ให้แตะแจ้งเตือน “PC ขอดูหน้าจอมือถือ”)": "tap “Start now” in the screen sharing window (if you don't see it, tap the “Your PC wants to view this screen” notification)",
+  "หยุดแชร์หน้าจอแล้ว": "Screen sharing stopped",
+  "ผ่าน relay": "Through the relay",
+  "กดเพื่อดูเหตุผลและตรวจเครือข่ายใหม่": "Click to see why and check the network again",
+  "อยู่เครือข่ายเดียวกัน — PC กับมือถือคุยกันตรงใน Wi-Fi": "Same network — the PC and phone talk directly over Wi-Fi",
+  "กำลังตรวจว่าอยู่เครือข่ายเดียวกันหรือไม่ ระหว่างนี้ใช้อินเทอร์เน็ต": "Checking whether both are on the same network; using the internet meanwhile",
+  "แอปบนมือถือยังต่อตรงไม่ได้ — อัปเดต DroidWeb Helper ก่อน": "The phone app can't connect directly yet — update DroidWeb Helper",
+  "เบราว์เซอร์นี้ต่อตรงใน Wi-Fi ไม่ได้ จึงใช้อินเทอร์เน็ต — ใช้ Chrome หรือ Edge จะเร็วกว่า": "This browser can't connect directly over Wi-Fi, so the internet is used — Chrome or Edge is faster",
+  "เบราว์เซอร์ไม่อนุญาตให้ต่อตรงใน Wi-Fi — กดไอคอนหน้าที่อยู่เว็บ แล้วอนุญาต “เครือข่ายภายใน”": "The browser blocks direct Wi-Fi — click the icon beside the address and allow “Local network”",
+  "มือถือไม่ได้ต่อ Wi-Fi อยู่ จึงใช้อินเทอร์เน็ต — ต่อ Wi-Fi เดียวกับ PC แล้วจะสลับให้เอง": "The phone isn't on Wi-Fi, so the internet is used — join the PC's Wi-Fi and it switches by itself",
+  "PC กับมือถือยังหากันไม่เจอใน Wi-Fi จึงใช้อินเทอร์เน็ต — อาจอยู่คนละวง หรือเราเตอร์แยกเครื่องไว้ (Guest/AP Isolation) กำลังตรวจซ้ำให้เรื่อย ๆ": "The PC and phone can't reach each other over Wi-Fi, so the internet is used — they may be on different networks, or the router isolates devices (Guest/AP isolation). Still checking",
+  "กำลังต่อภาพใหม่…": "Reconnecting the picture…",
+  "มีอีกหน้าต่างหนึ่งเปิดดูหน้าจอนี้แทนแล้ว": "Another window is now viewing this screen",
+  "ต่อภาพหน้าจอใหม่ไม่สำเร็จ — ตรวจว่ามือถือยังต่อเน็ตอยู่ แล้วกดดูหน้าจออีกครั้ง": "Couldn't reconnect the picture — check the phone is online, then start the screen view again",
+  "การเชื่อมต่อเปลี่ยนไป — กดดูหน้าจอใหม่อีกครั้ง": "The connection changed — start the screen view again",
   "ตรงใน Wi-Fi": "Direct over Wi-Fi",
   "ดูขนาดเต็ม": "Full size",
   // ----- สแกน QR บนมือถือ / โหมดเว็บ -----

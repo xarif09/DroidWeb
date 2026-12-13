@@ -10,7 +10,6 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -21,14 +20,13 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.SystemClock;
-import android.view.WindowManager;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 
 /**
  * แชร์หน้าจอให้หน้าเว็บ (ไม่ใช้ ADB): ใช้ MediaProjection ที่ผู้ใช้กด "เริ่มเลย" บนมือถือ
- * เก็บภาพล่าสุดเป็น JPEG ไว้ให้ Agent ส่งต่อ ประมาณ 10 ภาพต่อวินาที ด้านยาวไม่เกิน 1280 px
+ * ปกติส่งเป็นวิดีโอ H.264 (ScreenVideo) ; เบราว์เซอร์ที่ถอดไม่ได้จะได้ JPEG ทีละรูปแทน ด้านยาวไม่เกิน 1280 px
  */
 public class ScreenService extends Service {
     static volatile ScreenService instance;
@@ -40,7 +38,7 @@ public class ScreenService extends Service {
     final Object lock = new Object();
     volatile byte[] jpeg;
     volatile long seq;
-    int realW, realH;
+    volatile int realW, realH;
 
     private MediaProjection projection;
     private VirtualDisplay display;
@@ -49,7 +47,70 @@ public class ScreenService extends Service {
     private Handler handler;
     private Bitmap bitmap;
     private long lastFrame;
+    private boolean pending;
     private int w, h;
+
+    // ---------- เลือกแบบส่งภาพ (Android ให้สร้างจอเสมือนได้ครั้งเดียวต่อการอนุญาต จึงสลับ surface แทน) ----------
+    private ScreenVideo video;
+
+    /** เริ่มดูแบบวิดีโอ: ตั้งตัวเข้ารหัสใหม่ทุกครั้งที่มีผู้ชมเข้ามา เฟรมแรกจึงเป็นคีย์เฟรมเสมอ */
+    synchronized ScreenVideo.Viewer openVideo(int fps, int bitrate) throws Exception {
+        if (display == null) throw new IllegalStateException("stopped");
+        if (video != null) video.ending = "{\"end\":\"taken\"}";
+        closeVideo();
+        video = new ScreenVideo(display, w, h, getResources().getDisplayMetrics().densityDpi, fps, bitrate, handler);
+        return video.join();
+    }
+    synchronized void leaveVideo(ScreenVideo.Viewer v) { if (v.video().leave(v) && v.video() == video) closeVideo(); }
+    synchronized void requestKey() { if (video != null) video.requestKey(); }
+    private void closeVideo() { if (video != null) { video.close(); video = null; } }
+
+    private boolean measure() {
+        android.graphics.Point p = new android.graphics.Point();
+        getSystemService(DisplayManager.class).getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealSize(p);
+        if (p.x == realW && p.y == realH) return false;
+        realW = p.x; realH = p.y;
+        float scale = Math.min(1f, 1280f / Math.max(realW, realH));
+        w = Math.round(realW * scale) & ~1; h = Math.round(realH * scale) & ~1;
+        return true;
+    }
+
+    /** หมุนจอ (หรือพับจอ): เปลี่ยนขนาดภาพตาม ไม่งั้นภาพมีขอบดำและตำแหน่งแตะเพี้ยน */
+    private final DisplayManager.DisplayListener rotation = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {}
+        @Override public void onDisplayRemoved(int id) {}
+        @Override public void onDisplayChanged(int id) {
+            if (id != android.view.Display.DEFAULT_DISPLAY) return;
+            synchronized (ScreenService.this) {
+                if (display == null || !measure()) return;
+                ImageReader old = reader;
+                reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+                reader.setOnImageAvailableListener(ScreenService.this::onImage, handler);
+                if (video != null) { video.ending = "{\"again\":true}"; closeVideo(); } else openJpeg();
+                old.close();
+            }
+        }
+    };
+
+    /** เริ่มดูแบบ JPEG */
+    synchronized void openJpeg() {
+        if (display == null) return;
+        closeVideo();
+        display.setSurface(null);
+        display.resize(w, h, getResources().getDisplayMetrics().densityDpi);
+        display.setSurface(reader.getSurface());
+    }
+
+    /** รหัสประจำการดูหนึ่งครั้ง -> ลำดับคำสั่งแตะล่าสุด: คำสั่งทาง Wi-Fi ต้องมีลำดับเพิ่มขึ้นเสมอ ดักไปส่งซ้ำไม่ได้ */
+    static final java.util.Map<String, Long> sessions = new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean fresh(String sid, long n) {
+        synchronized (sessions) {
+            Long last = sessions.get(sid);
+            if (last == null || n <= last) return false;
+            sessions.put(sid, n);
+            return true;
+        }
+    }
 
     static boolean active() { ScreenService s = instance; return s != null && s.projection != null; }
 
@@ -82,10 +143,8 @@ public class ScreenService extends Service {
         projection.registerCallback(new MediaProjection.Callback() {
             @Override public void onStop() { stopSelf(); }
         }, handler);
-        Rect b = getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
-        realW = b.width(); realH = b.height();
-        float scale = Math.min(1f, 1280f / Math.max(realW, realH));
-        w = Math.round(realW * scale) & ~1; h = Math.round(realH * scale) & ~1;
+        measure();
+        getSystemService(DisplayManager.class).registerDisplayListener(rotation, handler);
         reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
         reader.setOnImageAvailableListener(this::onImage, handler);
         display = projection.createVirtualDisplay("droidweb", w, h, getResources().getDisplayMetrics().densityDpi,
@@ -97,15 +156,16 @@ public class ScreenService extends Service {
     private void onImage(ImageReader r) {
         Image img = null;
         try {
+            // มาเร็วไป: รอให้ครบช่วงแล้วค่อยหยิบภาพล่าสุด (ไม่ทิ้ง ภาพสุดท้ายก่อนจอนิ่งจึงไม่หาย)
+            long left = lastFrame + 50 - SystemClock.uptimeMillis();
+            if (left > 0) { if (!pending) { pending = true; handler.postDelayed(() -> { pending = false; onImage(r); }, left); } return; }
             img = r.acquireLatestImage();
             if (img == null) return;
-            long now = SystemClock.uptimeMillis();
-            if (now - lastFrame < 100) return;
-            lastFrame = now;
+            lastFrame = SystemClock.uptimeMillis();
             Image.Plane p = img.getPlanes()[0];
             ByteBuffer buf = p.getBuffer();
             int stride = p.getRowStride() / p.getPixelStride();
-            if (bitmap == null || bitmap.getWidth() != stride) bitmap = Bitmap.createBitmap(stride, h, Bitmap.Config.ARGB_8888);
+            if (bitmap == null || bitmap.getWidth() != stride || bitmap.getHeight() != h) bitmap = Bitmap.createBitmap(stride, h, Bitmap.Config.ARGB_8888);
             bitmap.copyPixelsFromBuffer(buf);
             Bitmap frame = stride == w ? bitmap : Bitmap.createBitmap(bitmap, 0, 0, w, h);
             ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
@@ -119,7 +179,13 @@ public class ScreenService extends Service {
     @Override
     public void onDestroy() {
         instance = null;
-        try { if (display != null) display.release(); } catch (Throwable ignored) {}
+        try { getSystemService(DisplayManager.class).unregisterDisplayListener(rotation); } catch (Throwable ignored) {}
+        sessions.clear();
+        synchronized (this) {
+            closeVideo();
+            try { if (display != null) display.release(); } catch (Throwable ignored) {}
+            display = null;
+        }
         try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
         try { if (projection != null) projection.stop(); } catch (Throwable ignored) {}
         projection = null;

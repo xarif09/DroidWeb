@@ -36,7 +36,11 @@ final class Agent {
     private volatile Process process;       // กำลังรันคำสั่ง (op=sh)
     private volatile boolean closed;
 
-    Agent(Context ctx, WebSocket ws) { this.ctx = ctx.getApplicationContext(); this.ws = ws; }
+    private final boolean lan;              // คำขอมาทางตรงใน Wi-Fi (LanServer)
+    private volatile boolean live;          // กำลังส่งภาพหน้าจอ: ข้อความที่เข้ามาคือคำสั่งแตะ
+
+    Agent(Context ctx, WebSocket ws) { this(ctx, ws, false); }
+    Agent(Context ctx, WebSocket ws, boolean lan) { this.ctx = ctx.getApplicationContext(); this.ws = ws; this.lan = lan; }
 
     /** ข้อความ JSON แรกของคำขอ (เรียกบนเธรดงาน) */
     void start(String text) {
@@ -64,11 +68,14 @@ final class Agent {
                 case "inboxclear": ShareActivity.clear(ctx); reply(ok()); finish(); break;
                 case "sh": sh(req.getString("cmd")); break;
                 case "write": beginWrite(new File(req.getString("path"))); break;
-                case "screen": screen(); break;
+                case "screen": screen(req); break;
+                case "screenask": reply(askScreen()); finish(); break;   // ขออนุญาตก่อน แล้วหน้าเว็บค่อยเปิดภาพทาง Wi-Fi
                 case "screenstop":   // หน้าเว็บกด "หยุดดูหน้าจอ": เลิกแชร์หน้าจอที่มือถือด้วย
                     if (ScreenService.active()) ctx.startService(new Intent(ctx, ScreenService.class).setAction("stop"));
                     reply(ok()); finish(); break;
-                case "input": reply(input(req)); finish(); break;
+                case "input":
+                    reply(lan && !ScreenService.fresh(req.optString("sid"), req.optLong("n")) ? fail("not_on_lan") : input(req));
+                    finish(); break;
                 default: reply(fail("unknown op: " + op)); finish();
             }
         } catch (Throwable e) {
@@ -79,9 +86,16 @@ final class Agent {
 
     /** ข้อความ JSON ถัดไปของคำขอเดิม (ใช้กับ write: {end:true}) */
     void onText(String text) {
+        if (live) {
+            JSONObject r;
+            try { r = input(new JSONObject(text)); } catch (Exception e) { r = fail(String.valueOf(e.getMessage())); }
+            if (!r.optBoolean("ok")) reply(r);
+            return;
+        }
         OutputStream out = upload;
         if (out == null) return;
-        try { out.close(); upload = null; reply(ok()); } catch (Exception e) { reply(fail(e.getMessage())); }
+        try { out.close(); reply(ok()); } catch (Exception e) { reply(fail(e.getMessage())); }
+        upload = null;   // หลังตอบแล้วเท่านั้น: ทาง Wi-Fi ใช้ค่านี้ตัดสินว่าจะปิดช่องได้หรือยัง
         finish();
     }
 
@@ -91,6 +105,8 @@ final class Agent {
         if (out == null) return;
         try { out.write(bytes.toByteArray()); } catch (Exception e) { reply(fail(e.getMessage())); close(); finish(); }
     }
+
+    boolean uploading() { return upload != null; }
 
     void close() {
         closed = true;
@@ -127,31 +143,77 @@ final class Agent {
     }
 
     // ---------- หน้าจอ: ขออนุญาตครั้งแรก แล้วส่งภาพ JPEG ต่อเนื่องจนกว่าหน้าเว็บจะปิด ----------
-    private void screen() throws Exception {
-        if (!ScreenService.active()) {
-            ScreenService.denied = false;
-            ScreenService.ask(ctx);
-            long end = System.currentTimeMillis() + 60000;
-            while (!closed && !ScreenService.active() && !ScreenService.denied && System.currentTimeMillis() < end) Thread.sleep(200);
-            ScreenService.cancelAsk(ctx);
-            if (!ScreenService.active()) { reply(fail(ScreenService.denied ? "screen_denied" : "screen_timeout")); finish(); return; }
-        }
+    private JSONObject askScreen() throws Exception {
+        if (ScreenService.active()) return ok();
+        ScreenService.denied = false;
+        ScreenService.ask(ctx);
+        long end = System.currentTimeMillis() + 60000;
+        while (!closed && !ScreenService.active() && !ScreenService.denied && System.currentTimeMillis() < end) Thread.sleep(200);
+        ScreenService.cancelAsk(ctx);
+        return ScreenService.active() ? ok() : fail(ScreenService.denied ? "screen_denied" : "screen_timeout");
+    }
+
+    private void screen(JSONObject req) throws Exception {
+        // ทาง Wi-Fi จะไม่เด้งถามอนุญาตเอง: ต้องขอผ่าน relay (screenask) ก่อน
+        // resume = หน้าเว็บต่อใหม่เองหลังเครือข่ายเปลี่ยน ถ้าเลิกแชร์ไปแล้วจะไม่เด้งถามซ้ำ
+        JSONObject a = ScreenService.active() ? ok() : lan ? fail("not_on_lan") : req.optBoolean("resume") ? fail("screen_stopped") : askScreen();
+        if (!a.optBoolean("ok")) { reply(a); finish(); return; }
         ScreenService s = ScreenService.instance;
         if (s == null) { reply(fail("screen_timeout")); finish(); return; }
-        reply(ok().put("w", s.realW).put("h", s.realH).put("touch", InputService.instance != null));
+        JSONObject first = ok().put("w", s.realW).put("h", s.realH).put("touch", InputService.instance != null).put("live", true);
+        String sid = Long.toHexString(new java.security.SecureRandom().nextLong()) + Long.toHexString(System.nanoTime());
+        ScreenService.sessions.put(sid, 0L);
+        first.put("sid", sid);
+        try {
+            int max = lan ? 10_000_000 : 4_000_000, rate = lan ? 6_000_000 : 1_500_000;
+            ScreenVideo.Viewer v = null;
+            if ("h264".equals(req.optString("codec"))) try { v = s.openVideo(lan ? 60 : 30, rate); } catch (Throwable e) { android.util.Log.w("DroidWeb", "h264", e); }
+            if (v == null) { s.openJpeg(); live = true; reply(first); jpegs(s); }
+            else try { live = true; reply(first.put("codec", "h264")); video(v, rate, max); } finally { s.leaveVideo(v); }
+        } finally { live = false; ScreenService.sessions.remove(sid); }
+        if (!ScreenService.active()) ws.send("{\"end\":\"stopped\"}");
+        finish();
+    }
+
+    /** ส่งวิดีโอ และปรับความละเอียดตามที่เครือข่ายรับไหว: ส่งไม่ทันลดลง ราบรื่นสักพักค่อยเพิ่ม */
+    private void video(ScreenVideo.Viewer v, int rate, int max) throws Exception {
+        long calm = System.currentTimeMillis();
+        while (!closed && !v.ended()) {
+            while (!closed && ws.queueSize() > 192 * 1024) Thread.sleep(4);
+            byte[] f = v.take(1000);
+            if (f == null) {
+                if (!ws.send("{}")) break;   // จอนิ่ง: ดูว่าปลายทางยังอยู่
+                if (v.waitingKey()) v.video().kick();
+                continue;
+            }
+            if (!ws.send(ByteString.of(f))) break;
+            long now = System.currentTimeMillis();
+            int want = rate;
+            if (v.takeDropped()) want = Math.max(400_000, rate * 6 / 10);
+            else if (now - calm > 4000) want = Math.min(max, rate * 5 / 4);
+            else continue;
+            calm = now;
+            if (want != rate) v.video().bitrate(rate = want);
+        }
+        if (v.video().ending != null && ScreenService.active()) ws.send(v.video().ending);
+    }
+
+    private void jpegs(ScreenService s) throws Exception {
         long last = -1;
+        int w0 = s.realW;
         while (!closed && ScreenService.active()) {
+            if (s.realW != w0) { ws.send("{\"again\":true}"); break; }   // หมุนจอ: ให้หน้าเว็บเริ่มใหม่ด้วยขนาดใหม่
             byte[] j; long q;
             synchronized (s.lock) { if (s.seq == last) s.lock.wait(1000); j = s.jpeg; q = s.seq; }
-            if (j == null || q == last) continue;
+            if (j == null || q == last) { if (!ws.send("{}")) break; continue; }
             if (ws.queueSize() > 512 * 1024) { Thread.sleep(30); continue; }
             if (!ws.send(ByteString.of(j))) break;
             last = q;
         }
-        finish();
     }
 
     private JSONObject input(JSONObject r) throws Exception {
+        if ("keyframe".equals(r.optString("t"))) { ScreenService s = ScreenService.instance; if (s != null) s.requestKey(); return ok(); }
         InputService in = InputService.instance;
         if (in == null) return fail("need_touch");
         String t = r.optString("t");

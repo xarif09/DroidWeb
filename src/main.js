@@ -2,6 +2,7 @@ import "./style.css";
 import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, joinHash, helperRelay, selfRelay, HERE, personalLink, parseLink } from "./adb.js";
 import { connectAgent } from "./agent.js";
 import { WebAgent } from "./webagent.js";
+import { ScreenView, canH264 } from "./screenview.js";
 import { filesView } from "./files.js";
 const HELPER_APK = "https://github.com/xarif09/DroidWeb/releases/download/helper-latest/droidweb-helper.apk";
 const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -287,12 +288,24 @@ document.addEventListener("click", (e) => {
   if (n) { e.preventDefault(); go(n.getAttribute("href").slice(1)); }
 });
 
+/** เหตุผลที่ต่อตรงใน Wi-Fi ได้/ไม่ได้ (AgentDevice.lanWhy) */
+const LAN_WHY = {
+  on: "อยู่เครือข่ายเดียวกัน — PC กับมือถือคุยกันตรงใน Wi-Fi",
+  search: "กำลังตรวจว่าอยู่เครือข่ายเดียวกันหรือไม่ ระหว่างนี้ใช้อินเทอร์เน็ต",
+  old: "แอปบนมือถือยังต่อตรงไม่ได้ — อัปเดต DroidWeb Helper ก่อน",
+  unsupported: "เบราว์เซอร์นี้ต่อตรงใน Wi-Fi ไม่ได้ จึงใช้อินเทอร์เน็ต — ใช้ Chrome หรือ Edge จะเร็วกว่า",
+  blocked: "เบราว์เซอร์ไม่อนุญาตให้ต่อตรงใน Wi-Fi — กดไอคอนหน้าที่อยู่เว็บ แล้วอนุญาต “เครือข่ายภายใน”",
+  phone: "มือถือไม่ได้ต่อ Wi-Fi อยู่ จึงใช้อินเทอร์เน็ต — ต่อ Wi-Fi เดียวกับ PC แล้วจะสลับให้เอง",
+  apart: "PC กับมือถือยังหากันไม่เจอใน Wi-Fi จึงใช้อินเทอร์เน็ต — อาจอยู่คนละวง หรือเราเตอร์แยกเครื่องไว้ (Guest/AP Isolation) กำลังตรวจซ้ำให้เรื่อย ๆ",
+};
+
 function renderHeader() {
   const st = $("#conn");
   st.innerHTML = S.dev
-    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}">${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : S.via === "app" ? (S.dev.lan ? "ตรงใน Wi-Fi" : "ผ่านแอป") : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
+    ? `<span class="dot on"></span><span>${esc(S.devName || S.dev.serial)} <span class="tag ${S.via === "usb" ? "" : "ok"}"${S.via === "app" ? ` id="btn-lan" role="button" tabindex="0" title="กดเพื่อดูเหตุผลและตรวจเครือข่ายใหม่"` : ""}>${S.via === "wifi" ? "Wi-Fi " + esc(S.dev.serial) : S.via === "net" ? "อินเทอร์เน็ต" : S.via === "app" ? (S.dev.lan ? "ตรงใน Wi-Fi" : "ผ่านแอป") : "USB"}</span></span><button id="btn-disc" class="ghost">${icon("linkOff")}<span>ตัดการเชื่อมต่อ</span></button>`
     : `<span class="dot"></span><span class="muted">ยังไม่ได้เชื่อมต่อ</span>${S.view === "pair" ? "" : `<button id="btn-pair">${icon("qr")}<span>จับคู่มือถือ</span></button>`}`;
   $("#btn-pair")?.addEventListener("click", () => go(LAN_PAGE ? "wifi" : "pair"));
+  $("#btn-lan")?.addEventListener("click", () => { toast(LAN_WHY[S.dev.lanWhy] || LAN_WHY.on); if (!S.dev.lan) S.dev.checkLan(); });
   $("#btn-disc")?.addEventListener("click", async () => { await S.dev?.close(); });
 }
 
@@ -306,7 +319,14 @@ async function onDevice(dev, via) {
   S.via = via;
   if (dev.agent) {
     S.devName = dev.name;
-    dev.onLan = () => { if (S.dev === dev) renderHeader(); };
+    let was = null;
+    dev.onLan = () => {
+      if (S.dev !== dev) return;
+      renderHeader();
+      const now = dev.lan ? "on" : dev.lanWhy;
+      if (!IN_APP && now !== was && (now === "on" || now === "blocked")) toast(LAN_WHY[now], now === "on" ? "ok" : undefined);
+      if (now !== "search") was = now;
+    };
     dev.startLan(dev.sysinfo, IN_APP);
   }
   else try { S.devName = `${await S.dev.getProp("ro.product.manufacturer")} ${await S.dev.getProp("ro.product.model")}`; } catch { S.devName = adb.serial; }
@@ -757,6 +777,7 @@ VIEWS.overview = async (el) => {
 
 // ---------- หน้าจอ ----------
 // ---------- หน้าจอผ่านแอป (ไม่ใช้ ADB) ----------
+const TOUCH_TIP = `ดูหน้าจอได้แล้ว แต่ยังแตะจาก PC ไม่ได้ — ในแอปบนมือถือ: ตั้งค่า → สิทธิ์ของแอป → แตะหน้าจอ → อนุญาต (ทำครั้งเดียว)`;
 function screenApp(el) {
   const d = S.dev;
   el.innerHTML = `<div class="scr-wrap">
@@ -768,7 +789,8 @@ function screenApp(el) {
   <p class="lead flat">ดูหน้าจอมือถือสด และแตะควบคุมจากที่นี่</p>
   <div id="sMsg" class="muted"></div>
   <div class="scr-stage" id="stage" hidden>
-    <img id="scr" alt="" draggable="false">
+    <canvas id="scr"></canvas>
+    <div class="small muted" id="sRate" data-noi18n></div>
     <div class="scr-keys">
       <button class="icon-btn" data-k="back" title="ย้อนกลับ">${icon("back")}</button>
       <button class="icon-btn" data-k="home" title="หน้าหลัก">${icon("home")}</button>
@@ -777,11 +799,11 @@ function screenApp(el) {
     </div>
   </div>
   <p class="muted small" id="sHelp" hidden>คลิก = แตะ · คลิกค้าง = แตะค้าง · ลากเมาส์ = ปัด · หมุนลูกกลิ้งเมาส์ = เลื่อนขึ้นลง</p></div>`;
-  let sess = null, url = null, info = null;
+  let sess = null, pic = null, info = null, meter = 0;
   const msg = (t, kind = "") => { $("#sMsg").className = kind === "err" ? "err" : "muted"; $("#sMsg").innerHTML = t; };
   const stop = () => {
     sess?.stop(); sess = null;
-    if (url) { URL.revokeObjectURL(url); url = null; }
+    pic?.close(); pic = null; clearInterval(meter);
     if (!$("#sStart")) return;
     $("#sStart").hidden = false; $("#sStop").hidden = true; $("#stage").hidden = true; $("#sHelp").hidden = true;
   };
@@ -789,15 +811,31 @@ function screenApp(el) {
   $("#sStart").onclick = () => guard(async () => {
     msg(`${icon("mobile")} <b>ดูที่มือถือ:</b> กด “เริ่มเลย” ที่หน้าต่างแชร์หน้าจอ (ถ้าไม่เห็นหน้าต่าง ให้แตะแจ้งเตือน “PC ขอดูหน้าจอมือถือ”)`);
     try {
-      sess = await d.screen((jpg) => {
-        const img = $("#scr"); if (!img) return;
-        const u = URL.createObjectURL(new Blob([jpg], { type: "image/jpeg" }));
-        img.src = u; if (url) URL.revokeObjectURL(url); url = u;
-      }, () => { if ($("#sMsg") && sess) { msg("หยุดแชร์หน้าจอแล้ว"); stop(); } });
+      const h264 = await canH264();
+      const touchTip = () => msg(info.touch ? "" : TOUCH_TIP);
+      sess = await d.screen({
+        start: (i) => {   // เรียกซ้ำได้เมื่อสลับจาก Wi-Fi ไป relay ระหว่างดู
+          info = i;
+          pic?.close(); clearInterval(meter);
+          const old = $("#scr"); if (!old) return;
+          pic = new ScreenView(old, () => d.input({ t: "keyframe" }).catch(() => {}), () => sess?.plain());
+          let n = 0;
+          const p = pic;
+          meter = setInterval(() => { const r = $("#sRate"); if (!r) return clearInterval(meter); r.textContent = `${p.frames - n} fps · ${tr(i.lan ? "ตรงใน Wi-Fi" : "ผ่าน relay")} · ${i.codec === "h264" ? "H.264" : "JPEG"}`; n = p.frames; }, 1000);
+          touchTip();
+        },
+        video: (m) => pic?.video(m), jpeg: (m) => pic?.jpeg(m),
+        error: (t) => msg(esc(t), "err"),
+        wait: () => { if ($("#sMsg")) msg("กำลังต่อภาพใหม่…"); },
+        end: (why) => {
+          if (!$("#sMsg") || !sess) return;
+          msg(why === "taken" ? "มีอีกหน้าต่างหนึ่งเปิดดูหน้าจอนี้แทนแล้ว" : why === "lost" ? "ต่อภาพหน้าจอใหม่ไม่สำเร็จ — ตรวจว่ามือถือยังต่อเน็ตอยู่ แล้วกดดูหน้าจออีกครั้ง" : "หยุดแชร์หน้าจอแล้ว");
+          stop();
+        },
+      }, h264 ? "h264" : undefined);
     } catch (e) { msg(esc(e.message), "err"); return; }
-    info = sess.info;
+    if (S.view !== "screen" || S.dev !== d) return stop();   // เปลี่ยนหน้าไประหว่างรออนุญาต
     $("#sStart").hidden = true; $("#sStop").hidden = false; $("#stage").hidden = false; $("#sHelp").hidden = false;
-    msg(info.touch ? "" : `ดูหน้าจอได้แล้ว แต่ยังแตะจาก PC ไม่ได้ — ในแอปบนมือถือ: ตั้งค่า → สิทธิ์ของแอป → แตะหน้าจอ → อนุญาต (ทำครั้งเดียว)`);
   }, $("#sStart"));
   $("#sStop").onclick = () => { stop(); d.call("screenstop").catch(() => {}); msg("หยุดแล้ว — มือถือเลิกแชร์หน้าจอแล้ว"); };
   // แปลงตำแหน่งเมาส์บนภาพเป็นพิกเซลจริงของจอมือถือ

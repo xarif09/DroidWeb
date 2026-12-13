@@ -123,6 +123,7 @@ details.card > summary, .card details > summary { cursor: pointer; }
 .tbl tr.hl { background: var(--secondary-container); color: var(--on-secondary-container); }
 .tbl textarea { min-width: 90px; }
 .tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 10px; border-radius: 8px; background: var(--surface-top); color: var(--on-surface-variant); vertical-align: middle; }
+#btn-lan { cursor: pointer; }
 .tag.ok, .tag.added { background: var(--primary-container); color: var(--on-primary-container); }
 .tag.warn, .tag.changed { background: var(--tertiary-container); color: var(--on-surface); }
 .tag.removed { background: var(--error-container); color: var(--on-error-container); }

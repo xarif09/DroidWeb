@@ -19,7 +19,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Semaphore;
-import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 import javax.crypto.Cipher;
@@ -35,20 +34,27 @@ import okio.ByteString;
  * เป็น HTTP ธรรมดา แต่เนื้อหาทั้งขาไปและขากลับเข้ารหัส AES-256-GCM ด้วยกุญแจจากรหัสห้องใน QR
  * เครื่องอื่นในวงที่ไม่มี QR จึงอ่านหรือสั่งอะไรไม่ได้ (ถอดคำขอไม่ออก = ตอบ 403)
  *
- * คำขอ:  POST / เนื้อหา = iv(12) + GCM(JSON)
+ * คำขอ:  POST / เนื้อหา = iv(12) + GCM(JSON [+ "\n" + ข้อมูล binary])
+ *        คำขอที่แก้ไขข้อมูลต้องมี AAD = boot (รหัสสุ่มของเซิร์ฟเวอร์รอบนี้ ได้จาก ping) และ iv ห้ามซ้ำ
+ *        จึงดักคำขอเก่าไปส่งซ้ำไม่ได้ ; คำขอแบบอ่านไม่ต้องมี AAD
  * คำตอบ: เฟรมต่อกัน [ความยาว 4 ไบต์][iv 12][GCM(ชนิด 1 ไบต์ + ข้อมูล)] ; ชนิด 0 = JSON, 1 = binary, 2 = จบ
  *        AAD ของแต่ละเฟรม = iv ของคำขอ + ลำดับเฟรม กันสลับ ตัดทอน หรือเอาคำตอบเก่ามาใช้ซ้ำ
  */
 final class LanServer {
-    private static final int MAX_REQUEST = 64 * 1024, MAX_CLIENTS = 32;
+    private static final int MAX_REQUEST = 1024 * 1024 + 64 * 1024, MAX_CLIENTS = 32, MAX_SEEN = 100_000;
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    /** once = คำขอนี้พิสูจน์แล้วว่าใหม่ ไม่ใช่ของเก่าที่ถูกส่งซ้ำ */
+    interface Handler { void handle(String json, byte[] data, boolean once, WebSocket ws) throws Exception; }
+
     private final Supplier<String> room;
-    private final BiConsumer<String, WebSocket> handler;
+    private final Handler handler;
+    private final java.util.Set<ByteBuffer> seen = new java.util.HashSet<>();
+    private String boot = newBoot();
     private final Semaphore slots = new Semaphore(MAX_CLIENTS);
     private volatile ServerSocket server;
 
-    LanServer(Supplier<String> room, BiConsumer<String, WebSocket> handler) { this.room = room; this.handler = handler; }
+    LanServer(Supplier<String> room, Handler handler) { this.room = room; this.handler = handler; }
 
     synchronized void start() {
         if (server != null) return;
@@ -64,6 +70,21 @@ final class LanServer {
         ServerSocket s = server;
         server = null;
         if (s != null) try { s.close(); } catch (Exception ignored) {}
+    }
+
+    private static String newBoot() {
+        byte[] b = new byte[16];
+        RANDOM.nextBytes(b);
+        return String.format("%032x", new java.math.BigInteger(1, b));
+    }
+    String boot() { synchronized (seen) { return boot; } }
+    /** จำ iv ที่ใช้แล้ว ; เต็มเมื่อไรเปลี่ยนรหัสรอบใหม่ คำขอเก่าทั้งหมดจึงใช้ไม่ได้ไปด้วย */
+    private boolean first(String usedBoot, byte[] iv) {
+        synchronized (seen) {
+            if (!usedBoot.equals(boot)) return false;
+            if (seen.size() >= MAX_SEEN) { seen.clear(); boot = newBoot(); return false; }
+            return seen.add(ByteBuffer.wrap(iv));
+        }
     }
 
     int port() { ServerSocket s = server; return s == null ? 0 : s.getLocalPort(); }
@@ -89,7 +110,7 @@ final class LanServer {
             try { c = s.accept(); } catch (Exception e) { if (s.isClosed()) return; continue; }
             if (!slots.tryAcquire()) { try { c.close(); } catch (Exception ignored) {} continue; }
             Thread t = new Thread(() -> {
-                try { c.setSoTimeout(15000); c.setTcpNoDelay(true); serve(c); } catch (Throwable ignored) {
+                try { c.setSoTimeout(15000); c.setTcpNoDelay(true); c.setSendBufferSize(256 * 1024); serve(c); } catch (Throwable ignored) {
                 } finally { slots.release(); try { c.close(); } catch (Exception ignored) {} }
             }, "droidweb-lan-req");
             t.setDaemon(true);
@@ -118,14 +139,24 @@ final class LanServer {
         in.readFully(body);
         byte[] iv = Arrays.copyOf(body, 12);
         SecretKeySpec key;
-        String json;
+        byte[] plain;
+        boolean once = false;
         try {
             key = key(room.get());
-            json = new String(crypt(Cipher.DECRYPT_MODE, key, iv, null, body, 12, len - 12), StandardCharsets.UTF_8);
+            String b = boot();
+            try {
+                plain = crypt(Cipher.DECRYPT_MODE, key, iv, b.getBytes(StandardCharsets.US_ASCII), body, 12, len - 12);
+                once = true;
+            } catch (javax.crypto.AEADBadTagException e) { plain = crypt(Cipher.DECRYPT_MODE, key, iv, null, body, 12, len - 12); }
+            if (once && !first(b, iv)) throw new Exception("replay");
         } catch (Exception e) { head(out, "403 Forbidden"); return; }
+        int cut = 0;
+        while (cut < plain.length && plain[cut] != '\n') cut++;
+        String json = new String(plain, 0, cut, StandardCharsets.UTF_8);
+        byte[] data = cut < plain.length ? Arrays.copyOfRange(plain, cut + 1, plain.length) : new byte[0];
         head(out, "200 OK");
         Reply r = new Reply(c, out, key, iv);
-        handler.accept(json, r);
+        handler.handle(json, data, once, r);
         r.close(1000, null);
     }
 
