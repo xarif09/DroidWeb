@@ -106,13 +106,17 @@ export class AgentDevice {
       let waiter = null, closed = false, opened = false;
       const wake = () => { if (waiter) { const w = waiter; waiter = null; w(); } };
       ws.onmessage = (e) => { queue.push(typeof e.data === "string" ? JSON.parse(e.data) : new Uint8Array(e.data)); wake(); };
-      ws.onclose = (e) => {
-        closed = true; wake();
+      const ended = (e) => {
+        closed = true; wake(); clearTimeout(slow);
         if (!opened) reject(new Error(e.code === 4002 ? "มือถือไม่ได้ออนไลน์อยู่ — เปิดแอป DroidWeb Helper บนมือถือ" : "ต่อ relay ไม่ได้"));
       };
-      ws.onerror = () => {};
+      ws.onclose = ended;
+      // ต่อไม่ติดต้องรู้ผลเสมอ ไม่งั้นการต่อใหม่อัตโนมัติจะรอค้าง: เน็ตเงียบหายไม่แจ้งอะไรเลย และบางระบบแจ้งแค่ error ไม่ตามด้วย close
+      ws.onerror = () => { if (!opened) setTimeout(ended, 100, {}); };
+      const slow = setTimeout(() => { if (!opened) { ended({}); try { ws.close(); } catch {} } }, 10000);
       ws.onopen = () => {
-        opened = true;
+        if (closed) return ws.close();
+        opened = true; clearTimeout(slow);
         ws.send(JSON.stringify(req));
         resolve({
           ws,
