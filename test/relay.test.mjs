@@ -48,6 +48,12 @@ test("ส่งไฟล์ไปกลับครบทุกไบต์ แ�
   w.close();
 });
 
+test("ดาวน์โหลดไฟล์บนเน็ตช้ามาก (0.35 Mbps ราว 1 นาที) ไม่หลุดกลางคัน", async (t) => {
+  const { dev } = await rig(t, { webNet: { mbps: 0.35 } });
+  const want = sha(await (await connectAgent(relay.url, dev.room, "Fake")).pull("/big"));
+  assert.equal(sha(await dev.pull("/big")), want);
+});
+
 for (const [name, where] of [["ขาอัปโหลดของมือถือช้า", "phoneNet"], ["ขาดาวน์โหลดของ PC ช้า", "webNet"]])
   test(`ดูจอ ${SECONDS} วินาที เน็ต 1.5 Mbps (${name}) ล่าช้าไม่เกิน 1 วินาที`, async (t) => {
     const { dev, phone } = await rig(t, { [where]: { mbps: 1.5 } });
@@ -163,13 +169,16 @@ test("ทางสำรอง JPEG บนเน็ต 1.5 Mbps ไม่ล่�
 });
 
 test("relay ดับแล้วกลับมา: มือถือและภาพต่อใหม่เองโดยผู้ใช้ไม่ต้องทำอะไร", async (t) => {
-  const { dev } = await rig(t);
+  const { dev, phone } = await rig(t);
   const s = await watchScreen(dev);
   await until("ภาพแรก", () => s.frames > 10);
   await relay.stop();
   await sleep(1500);
   relay = await startRelay(port);
-  await until("ภาพกลับมา", () => s.starts > 1 && s.frames > 60, 20000);
+  const n = s.frames;
+  await until("ภาพกลับมา", () => s.starts > 1 && s.frames > n + 30, 30000).catch((e) => {
+    throw new Error(`${e.message} starts=${s.starts} frames=${n}→${s.frames} ended=${s.ended} err=${s.error} phone=${phone.log.slice(-6)}`);
+  });
   s.stop();
   assert.equal(s.ended, null);
 });

@@ -201,7 +201,8 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------- WebSocket ----------
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
+const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false,
+  closeTimeout: 10 * 60000 });   // ปิดช่องแล้วยังต้องส่งท้ายไฟล์ที่ค้างให้หมดก่อน เน็ตช้าอาจใช้หลายนาที
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url, "http://x");
   const what = last(url.pathname);
@@ -212,8 +213,10 @@ server.on("upgrade", (req, socket, head) => {
   const id = roomOf(url.searchParams.get("room"));
   if (!id) { fail(ip); return deny(401, "Unauthorized"); }
   wss.handleUpgrade(req, socket, head, (ws) => {
-    ws.alive = true;
-    ws.on("pong", () => (ws.alive = true));
+    ws.missed = 0;
+    ws.patience = what === "client" || what === "data" ? 4 : 1;
+    ws.on("pong", () => (ws.missed = 0));
+    ws.on("message", () => (ws.missed = 0));
     ws.on("error", () => {});
     handlers[what](ws, id, url);
   });
@@ -278,10 +281,15 @@ const handlers = {
 };
 
 // ตัดการเชื่อมต่อที่ตายแล้ว และกัน proxy ตัดเพราะเงียบนาน
+// ping ต่อท้ายข้อมูลที่ค้างอยู่ บนเน็ตช้าจึงตอบช้ามากทั้งที่ยังส่งไฟล์อยู่: ถ้าของค้างยังขยับ ถือว่ายังมีชีวิต
 setInterval(() => {
   for (const ws of wss.clients) {
-    if (!ws.alive) { ws.terminate(); continue; }
-    ws.alive = false;
+    if (ws.readyState !== 1) continue;   // กำลังปิด: closeTimeout ดูแลเอง
+    const left = ws.bufferedAmount;
+    if (left && left !== ws.left) ws.missed = 0;
+    ws.left = left;
+    if (ws.missed >= ws.patience) { ws.terminate(); continue; }
+    ws.missed++;
     try { ws.ping(); } catch {}
   }
 }, PING_MS).unref();
