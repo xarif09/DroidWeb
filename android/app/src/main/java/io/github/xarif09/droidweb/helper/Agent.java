@@ -37,6 +37,8 @@ final class Agent {
     private volatile boolean closed;
 
     private final boolean lan;              // คำขอมาทางตรงใน Wi-Fi (LanServer)
+    private volatile LiveQueue paced;       // ภาพผ่าน relay ที่ปรับตาม ack ของหน้าเว็บ
+    private volatile boolean jpegFlying;    // รูป JPEG ล่าสุดยังไปไม่ถึงหน้าเว็บ
     private volatile boolean live;          // กำลังส่งภาพหน้าจอ: ข้อความที่เข้ามาคือคำสั่งแตะ
 
     Agent(Context ctx, WebSocket ws) { this(ctx, ws, false); }
@@ -88,7 +90,17 @@ final class Agent {
     void onText(String text) {
         if (live) {
             JSONObject r;
-            try { r = input(new JSONObject(text)); } catch (Exception e) { r = fail(String.valueOf(e.getMessage())); }
+            try {
+                JSONObject m = new JSONObject(text);
+                String t = m.optString("t");
+                if ("ack".equals(t) || "drop".equals(t)) {   // ภาพถึงหน้าเว็บแล้ว / relay ทิ้งไปเพราะเน็ตช้า
+                    LiveQueue q = paced;
+                    if (q == null) { jpegFlying = false; return; }
+                    if ("ack".equals(t)) q.ack(m.optLong("ts")); else q.lost(m.optLong("ts"));
+                    return;
+                }
+                r = input(m);
+            } catch (Exception e) { r = fail(String.valueOf(e.getMessage())); }
             if (!r.optBoolean("ok")) reply(r);
             return;
         }
@@ -165,11 +177,14 @@ final class Agent {
         ScreenService.sessions.put(sid, 0L);
         first.put("sid", sid);
         try {
-            int max = lan ? 10_000_000 : 4_000_000, rate = lan ? 6_000_000 : 1_500_000;
+            // ผ่าน relay: หน้าเว็บที่ตอบ ack ได้ใช้การปรับตามความล่าช้าจริง ; หน้าเว็บเก่าคงอัตราต่ำไว้ตลอด
+            boolean acks = !lan && req.optBoolean("ack");
+            int max = lan ? 10_000_000 : LiveQueue.START, rate = lan ? 6_000_000 : LiveQueue.START;
+            if (acks) first.put("ack", true);
             ScreenVideo.Viewer v = null;
-            if ("h264".equals(req.optString("codec"))) try { v = s.openVideo(lan ? 60 : 30, rate); } catch (Throwable e) { android.util.Log.w("DroidWeb", "h264", e); }
-            if (v == null) { s.openJpeg(); live = true; reply(first); jpegs(s); }
-            else try { live = true; reply(first.put("codec", "h264")); video(v, rate, max); } finally { s.leaveVideo(v); }
+            if ("h264".equals(req.optString("codec"))) try { v = s.openVideo(lan ? 60 : 30, rate, acks); } catch (Throwable e) { android.util.Log.w("DroidWeb", "h264", e); }
+            if (v == null) { s.openJpeg(); live = true; reply(first); jpegs(s, acks); }
+            else try { if (acks) paced = v.live; live = true; reply(first.put("codec", "h264")); video(v, rate, max); } finally { paced = null; s.leaveVideo(v); }
         } finally { live = false; ScreenService.sessions.remove(sid); }
         if (!ScreenService.active()) ws.send("{\"end\":\"stopped\"}");
         finish();
@@ -177,19 +192,24 @@ final class Agent {
 
     /** ส่งวิดีโอ และปรับความละเอียดตามที่เครือข่ายรับไหว: ส่งไม่ทันลดลง ราบรื่นสักพักค่อยเพิ่ม */
     private void video(ScreenVideo.Viewer v, int rate, int max) throws Exception {
-        long calm = System.currentTimeMillis();
+        long calm = System.currentTimeMillis(), told = 0;
+        LiveQueue q = v.live;
         while (!closed && !v.ended()) {
-            while (!closed && ws.queueSize() > 192 * 1024) Thread.sleep(4);
-            byte[] f = v.take(1000);
+            while (!closed && ws.queueSize() > (lan ? 192 : 64) * 1024) Thread.sleep(4);
+            byte[] f = q.take(1000);
             if (f == null) {
                 if (!ws.send("{}")) break;   // จอนิ่ง: ดูว่าปลายทางยังอยู่
-                if (v.waitingKey()) v.video().kick();
+                if (q.waitingKey()) v.video().kick();
                 continue;
             }
             if (!ws.send(ByteString.of(f))) break;
             long now = System.currentTimeMillis();
+            if (q.paced()) {   // LiveQueue ปรับอัตราเอง ; บอกหน้าเว็บให้แสดงความล่าช้าจริง
+                if (now - told > 1000) { told = now; ws.send("{\"lag\":" + q.lag() + ",\"kbps\":" + q.rate() / 1000 + "}"); }
+                continue;
+            }
             int want = rate;
-            if (v.takeDropped()) want = Math.max(400_000, rate * 6 / 10);
+            if (q.takeDropped()) want = Math.max(400_000, rate * 6 / 10);
             else if (now - calm > 4000) want = Math.min(max, rate * 5 / 4);
             else continue;
             calm = now;
@@ -198,15 +218,19 @@ final class Agent {
         if (v.video().ending != null && ScreenService.active()) ws.send(v.video().ending);
     }
 
-    private void jpegs(ScreenService s) throws Exception {
-        long last = -1;
+    private void jpegs(ScreenService s, boolean acks) throws Exception {
+        long last = -1, sent = 0;
         int w0 = s.realW;
         while (!closed && ScreenService.active()) {
             if (s.realW != w0) { ws.send("{\"again\":true}"); break; }   // หมุนจอ: ให้หน้าเว็บเริ่มใหม่ด้วยขนาดใหม่
+            // รูปก่อนหน้ายังไม่ถึง: รอก่อน แล้วค่อยหยิบรูปล่าสุด ภาพจึงไม่กองค้างกลางทาง
+            if (jpegFlying && System.currentTimeMillis() - sent < 3000) { Thread.sleep(5); continue; }
             byte[] j; long q;
             synchronized (s.lock) { if (s.seq == last) s.lock.wait(1000); j = s.jpeg; q = s.seq; }
             if (j == null || q == last) { if (!ws.send("{}")) break; continue; }
             if (ws.queueSize() > 512 * 1024) { Thread.sleep(30); continue; }
+            sent = System.currentTimeMillis();
+            jpegFlying = acks;
             if (!ws.send(ByteString.of(j))) break;
             last = q;
         }
@@ -257,7 +281,7 @@ final class Agent {
             o.put("storageFree", fs.getAvailableBytes()).put("storageTotal", fs.getTotalBytes());
         } catch (Throwable ignored) {}
         o.put("storageAccess", Environment.isExternalStorageManager());
-        o.put("touch", InputService.instance != null).put("screenOn", ScreenService.active());
+        o.put("touch", InputService.instance != null).put("screenOn", ScreenService.active()).put("pace", true);
         LanServer lan = RelayService.lan;
         if (lan != null) o.put("lan", new JSONArray(lan.addresses())).put("lanPort", lan.port());
         o.put("preview", true);

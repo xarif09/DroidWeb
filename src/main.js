@@ -799,7 +799,7 @@ function screenApp(el) {
     </div>
   </div>
   <p class="muted small" id="sHelp" hidden>คลิก = แตะ · คลิกค้าง = แตะค้าง · ลากเมาส์ = ปัด · หมุนลูกกลิ้งเมาส์ = เลื่อนขึ้นลง</p></div>`;
-  let sess = null, pic = null, info = null, meter = 0;
+  let sess = null, pic = null, info = null, meter = 0, lag = null;
   const msg = (t, kind = "") => { $("#sMsg").className = kind === "err" ? "err" : "muted"; $("#sMsg").innerHTML = t; };
   const stop = () => {
     sess?.stop(); sess = null;
@@ -820,10 +820,12 @@ function screenApp(el) {
           const old = $("#scr"); if (!old) return;
           pic = new ScreenView(old, () => d.input({ t: "keyframe" }).catch(() => {}), () => sess?.plain());
           let n = 0;
+          lag = null;
           const p = pic;
-          meter = setInterval(() => { const r = $("#sRate"); if (!r) return clearInterval(meter); r.textContent = `${p.frames - n} fps · ${tr(i.lan ? "ตรงใน Wi-Fi" : "ผ่าน relay")} · ${i.codec === "h264" ? "H.264" : "JPEG"}`; n = p.frames; }, 1000);
+          meter = setInterval(() => { const r = $("#sRate"); if (!r) return clearInterval(meter); r.textContent = `${p.frames - n} fps · ${tr(i.lan ? "ตรงใน Wi-Fi" : "ผ่าน relay")} · ${i.codec === "h264" ? "H.264" : "JPEG"}${lag === null ? "" : ` · ${tr("ล่าช้า")} ${(lag / 1000).toFixed(1)} s`}`; n = p.frames; }, 1000);
           touchTip();
         },
+        lag: (ms) => (lag = ms),
         video: (m) => pic?.video(m), jpeg: (m) => pic?.jpeg(m),
         error: (t) => msg(esc(t), "err"),
         wait: () => { if ($("#sMsg")) msg("กำลังต่อภาพใหม่…"); },

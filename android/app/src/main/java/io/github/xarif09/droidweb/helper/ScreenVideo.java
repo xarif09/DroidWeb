@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
-import java.util.ArrayDeque;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -19,7 +18,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 final class ScreenVideo {
     private static final String AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
-    private static final int MAX_QUEUE = 20;
 
     private final VirtualDisplay display;
     private final List<Viewer> viewers = new CopyOnWriteArrayList<>();
@@ -30,27 +28,15 @@ final class ScreenVideo {
     /** ข้อความบอกหน้าเว็บว่าทำไมภาพจบ ; null = ขัดข้อง ให้ลองต่อใหม่ */
     volatile String ending;
 
-    /** ผู้ชมหนึ่งคน: ถ้าเครือข่ายส่งไม่ทัน ทิ้งของค้างแล้วเริ่มใหม่จากคีย์เฟรม ภาพจึงไม่ล้าหลังสะสม */
+    /** ผู้ชมหนึ่งคน: คิวและการปรับอัตราอยู่ใน LiveQueue */
     final class Viewer {
-        private final ArrayDeque<byte[]> queue = new ArrayDeque<>();
-        private boolean needKey = true, dropped;
-
-        private void offer(byte[] f, boolean key) {
-            boolean ask = false;
-            synchronized (this) {
-                if (queue.size() >= MAX_QUEUE) { queue.clear(); needKey = true; dropped = true; ask = !key; }
-                if (key) { queue.clear(); needKey = false; }   // คีย์เฟรมมาแล้ว ของเก่าที่ยังไม่ส่งไม่จำเป็น
-                if (!needKey) { queue.add(f); notifyAll(); }
-            }
-            if (ask) requestKey();
+        final LiveQueue live;
+        Viewer(boolean paced) {
+            live = new LiveQueue(new LiveQueue.Encoder() {
+                @Override public void requestKey() { ScreenVideo.this.requestKey(); }
+                @Override public void bitrate(int bps) { ScreenVideo.this.bitrate(bps); }
+            }, paced);
         }
-        synchronized byte[] take(long ms) throws InterruptedException {
-            if (queue.isEmpty() && !closed) wait(ms);
-            return queue.poll();
-        }
-        synchronized boolean waitingKey() { return needKey; }
-        /** มีการทิ้งเฟรมตั้งแต่ถามครั้งก่อนหรือไม่ */
-        synchronized boolean takeDropped() { boolean d = dropped; dropped = false; return d; }
         boolean ended() { return closed; }
         ScreenVideo video() { return ScreenVideo.this; }
     }
@@ -85,7 +71,7 @@ final class ScreenVideo {
         f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps);
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10);
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 60);
         f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);   // จอนิ่ง: ส่งซ้ำให้ภาพคมขึ้น
         f.setInteger(MediaFormat.KEY_PRIORITY, 0);
         if (cbr) f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
@@ -112,7 +98,7 @@ final class ScreenVideo {
                         boolean key = (b.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
                         byte[] pre = key ? config : new byte[0];
                         byte[] f = ByteBuffer.allocate(9 + pre.length + d.length).put((byte) (key ? 1 : 0)).putLong(b.presentationTimeUs).put(pre).put(d).array();
-                        for (Viewer v : viewers) v.offer(f, key);
+                        for (Viewer v : viewers) v.live.offer(f, key);
                     }
                 }
                 c.releaseOutputBuffer(i, false);
@@ -120,7 +106,7 @@ final class ScreenVideo {
         }
     }
 
-    Viewer join() { Viewer v = new Viewer(); viewers.add(v); requestKey(); return v; }
+    Viewer join(boolean paced) { Viewer v = new Viewer(paced); viewers.add(v); requestKey(); return v; }
     /** คืน true ถ้าไม่เหลือผู้ชมแล้ว */
     boolean leave(Viewer v) { viewers.remove(v); return viewers.isEmpty(); }
 
@@ -142,7 +128,7 @@ final class ScreenVideo {
 
     synchronized void close() {
         closed = true;
-        for (Viewer v : viewers) synchronized (v) { v.notifyAll(); }
+        for (Viewer v : viewers) v.live.close();
         if (codec == null) return;
         try { display.setSurface(null); } catch (Exception ignored) {}
         try { codec.stop(); } catch (Exception ignored) {}

@@ -33,7 +33,15 @@ jobs:
           gradle --no-daemon assembleDebug
           rm -f "$RUNNER_TEMP/helper.p12"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256" | head -1
+      # branch อื่น: ได้ APK ไว้ลองกับมือถือจริง โดยไม่กระทบรุ่นที่ผู้ใช้ได้รับ
+      - name: Keep a trial APK
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidweb-helper-trial
+          path: android/app/build/outputs/apk/debug/app-debug.apk
       - name: Publish APK to the helper-latest release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

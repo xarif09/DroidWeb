@@ -98,9 +98,9 @@ export class AgentDevice {
   }
 
   /** ผ่าน relay; คืน { ws, next() } โดย next() ให้ข้อความถัดไป (object จาก JSON หรือ Uint8Array) หรือ null เมื่อปิด */
-  _openRelay(req) {
+  _openRelay(req, live) {
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(wsBase(this.base) + "/client?room=" + encodeURIComponent(this.room));
+      const ws = new WebSocket(wsBase(this.base) + "/client?room=" + encodeURIComponent(this.room) + (live ? "&live=1" : ""));   // live: relay ใช้คิวเล็ก ทิ้งภาพที่ค้างได้
       ws.binaryType = "arraybuffer";
       const queue = [];
       let waiter = null, closed = false, opened = false;
@@ -182,7 +182,8 @@ export class AgentDevice {
       }
       if (!c.error) return c;
     }
-    const c = await start(await this._openRelay(req));
+    const pace = !!this.sysinfo?.pace;   // แอปรุ่นที่ปรับภาพตาม ack ได้
+    const c = await start(await this._openRelay(pace ? { ...req, ack: true } : req, pace));
     if (c.error) throw Object.assign(new Error(explain(c.error)), { code: c.error });
     return c;
   }
@@ -231,7 +232,12 @@ export class AgentDevice {
           if (!m || done) break;
           seen = performance.now();
           if (g !== gen && cur !== c) break;
-          if (m instanceof Uint8Array) put(m);
+          if (m instanceof Uint8Array) {
+            // บอกมือถือทันทีว่าภาพถึงแล้ว มือถือใช้วัดความล่าช้าจริงแล้วปรับความละเอียดตาม
+            if (c.first.ack && c.ws.readyState === 1) c.ws.send(JSON.stringify(put === on.video ? { t: "ack", ts: Number(new DataView(m.buffer, m.byteOffset).getBigUint64(1)) } : { t: "ack" }));
+            put(m);
+          }
+          else if (m.lag !== undefined) on.lag?.(m.lag);
           else if (m.again) return finish("again");
           else if (m.end) return finish(m.end);
           else if (m.ok === false) on.error(explain(m.error));

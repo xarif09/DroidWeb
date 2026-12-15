@@ -15,7 +15,8 @@
 //   GET  .../new                    ออก token ของห้องใหม่ (ส่ง RELAY_KEY ใน header X-Relay-Key)
 //   WS   .../watch?room=T           เบราว์เซอร์: รับสถานะว่ามือถือออนไลน์หรือไม่ (ข้อความ JSON)
 //   WS   .../device?room=T&name=N   มือถือ: ช่องควบคุม รับคำสั่ง {type:"open",conn}
-//   WS   .../client?room=T          เบราว์เซอร์: ช่องข้อมูล ADB หนึ่งการเชื่อมต่อ
+//   WS   .../client?room=T          เบราว์เซอร์: ช่องข้อมูล ADB หนึ่งการเชื่อมต่อ (ส่งครบทุกไบต์เสมอ)
+//                  &live=1          ช่องภาพสด: คิวเล็ก ค้างแล้วทิ้งภาพไปเริ่มที่คีย์เฟรมใหม่ (ข้อความ JSON ไม่ถูกทิ้ง)
 //   WS   .../data?room=T&conn=C     มือถือ: ช่องข้อมูล ADB ที่จับคู่กับ client ข้างบน
 import http from "node:http";
 import crypto from "node:crypto";
@@ -23,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 
-const VERSION = 3;
+const VERSION = 4;
 const KEY = process.env.RELAY_KEY || "";
 const HOST = process.env.RELAY_HOST || "127.0.0.1";
 const PORT = +(process.env.RELAY_PORT || 8770);
@@ -40,6 +41,7 @@ const MAX_ROOMS = 200;            // ห้องที่มีคนต่อ�
 const MAX_CLIENTS_PER_ROOM = 8;   // การเชื่อมต่อ ADB พร้อมกันต่อหนึ่งมือถือ
 const MAX_PAYLOAD = 4 * 1024 * 1024;
 const HIGH_WATER = 2 * 1024 * 1024;
+const LIVE_HIGH = 128 * 1024;     // ช่องภาพสด: ค้างเกินนี้ให้ทิ้งภาพ (ราว 0.7 วินาทีที่ 1.5 Mbps)
 const OPEN_TIMEOUT_MS = 12000;    // รอให้มือถือเปิดช่องข้อมูล
 const PING_MS = 25000;
 
@@ -134,7 +136,7 @@ const send = (ws, obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringif
 const presence = (r) => { for (const w of r.watchers) send(w, { type: "device", online: !!r.device, name: r.name }); };
 
 /** ส่งต่อข้อมูลสองทางระหว่าง a กับ b พร้อมชะลอฝั่งที่ส่งเร็วเกินอีกฝั่งรับทัน */
-function pipe(a, b, done) {
+function pipe(a, b, done, live) {
   const one = (src, dst) => {
     src.on("message", (data, isBinary) => {
       if (dst.readyState !== 1) return;
@@ -147,10 +149,29 @@ function pipe(a, b, done) {
       }
     });
   };
-  one(a, b); one(b, a);
+  one(a, b); if (live) liveFrames(b, a); else one(b, a);
   let closed = false;
   const end = () => { if (closed) return; closed = true; try { a.close(); } catch {} try { b.close(); } catch {} done(); };
   a.on("close", end); b.on("close", end); a.on("error", end); b.on("error", end);
+}
+
+/** ภาพสดจากมือถือ -> เบราว์เซอร์: ไม่ชะลอ แต่ทิ้งเฟรมที่ส่งไม่ทัน
+ *  เฟรมวิดีโอ = [1 คีย์เฟรม | 0 ต่อเนื่อง][เวลา 8 ไบต์][ข้อมูล] ; รูป JPEG ขึ้นต้นด้วย 0xFF และแสดงได้ด้วยตัวเอง
+ *  ทุกเฟรมที่ทิ้งแจ้งมือถือด้วย {t:"drop"} ให้ลดอัตราและส่งคีย์เฟรมใหม่ */
+function liveFrames(phone, web) {
+  let skip = false;
+  phone.on("message", (data, isBinary) => {
+    if (web.readyState !== 1) return;
+    if (!isBinary || !data.length) { web.send(data, { binary: isBinary }); return; }
+    const video = data[0] <= 1 && data.length > 9;
+    if (web.bufferedAmount > LIVE_HIGH || (video && skip && data[0] === 0)) {
+      if (video) skip = true;
+      send(phone, video ? { t: "drop", ts: Number(data.readBigUInt64BE(1)) } : { t: "drop" });
+      return;
+    }
+    skip = false;
+    web.send(data, { binary: true });
+  });
 }
 
 // ---------- HTTP ----------
@@ -230,12 +251,12 @@ const handlers = {
       console.log(`device offline: ${r.name}`);
     });
   },
-  client(ws, id) {
+  client(ws, id, url) {
     const r = room(id, false);
     if (!r || !r.device) return ws.close(4002, "device offline");
     if (r.pending.size + r.pairs >= MAX_CLIENTS_PER_ROOM) return ws.close(1013, "too many connections");
     const conn = b64u(crypto.randomBytes(9));
-    const p = { client: ws, queue: [], timer: setTimeout(() => { r.pending.delete(conn); ws.close(4003, "device did not answer"); gc(id); }, OPEN_TIMEOUT_MS) };
+    const p = { client: ws, live: url.searchParams.get("live") === "1", queue: [], timer: setTimeout(() => { r.pending.delete(conn); ws.close(4003, "device did not answer"); gc(id); }, OPEN_TIMEOUT_MS) };
     r.pending.set(conn, p);
     // เก็บข้อมูลที่เบราว์เซอร์ส่งมาก่อนมือถือพร้อม (แพ็กเก็ต CNXN ของ ADB)
     p.onMessage = (data, isBinary) => p.queue.push([data, isBinary]);
@@ -252,7 +273,7 @@ const handlers = {
     p.client.off("message", p.onMessage);
     for (const [data, isBinary] of p.queue) ws.send(data, { binary: isBinary });
     r.pairs++;
-    pipe(p.client, ws, () => { r.pairs--; gc(id); });
+    pipe(p.client, ws, () => { r.pairs--; gc(id); }, p.live);
   },
 };
 

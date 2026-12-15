@@ -4,6 +4,7 @@ export const DICT = {
   "ดูที่มือถือ:": "On the phone:",
   "กด “เริ่มเลย” ที่หน้าต่างแชร์หน้าจอ (ถ้าไม่เห็นหน้าต่าง ให้แตะแจ้งเตือน “PC ขอดูหน้าจอมือถือ”)": "tap “Start now” in the screen sharing window (if you don't see it, tap the “Your PC wants to view this screen” notification)",
   "หยุดแชร์หน้าจอแล้ว": "Screen sharing stopped",
+  "ล่าช้า": "delay",
   "ผ่าน relay": "Through the relay",
   "กดเพื่อดูเหตุผลและตรวจเครือข่ายใหม่": "Click to see why and check the network again",
   "อยู่เครือข่ายเดียวกัน — PC กับมือถือคุยกันตรงใน Wi-Fi": "Same network — the PC and phone talk directly over Wi-Fi",

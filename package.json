@@ -4,6 +4,7 @@
   "description": "",
   "scripts": {
     "dev": "vite",
+    "test": "node --test test/relay.test.mjs",
     "build": "vite build",
     "start": "vite build && node server.js",
     "serve": "node server.js",

@@ -54,12 +54,12 @@ public class ScreenService extends Service {
     private ScreenVideo video;
 
     /** เริ่มดูแบบวิดีโอ: ตั้งตัวเข้ารหัสใหม่ทุกครั้งที่มีผู้ชมเข้ามา เฟรมแรกจึงเป็นคีย์เฟรมเสมอ */
-    synchronized ScreenVideo.Viewer openVideo(int fps, int bitrate) throws Exception {
+    synchronized ScreenVideo.Viewer openVideo(int fps, int bitrate, boolean paced) throws Exception {
         if (display == null) throw new IllegalStateException("stopped");
         if (video != null) video.ending = "{\"end\":\"taken\"}";
         closeVideo();
         video = new ScreenVideo(display, w, h, getResources().getDisplayMetrics().densityDpi, fps, bitrate, handler);
-        return video.join();
+        return video.join(paced);
     }
     synchronized void leaveVideo(ScreenVideo.Viewer v) { if (v.video().leave(v) && v.video() == video) closeVideo(); }
     synchronized void requestKey() { if (video != null) video.requestKey(); }
