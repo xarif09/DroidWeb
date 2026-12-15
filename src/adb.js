@@ -225,15 +225,20 @@ export async function connectRelay(base, room, name) {
 export const PUBLIC_URL = "https://xarif09.github.io/DroidWeb/";
 /** ที่อยู่ของหน้านี้เอง (ไม่รวมชื่อไฟล์) — ใช้เมื่อหน้านี้ถูกเสิร์ฟจาก relay โดยตรง */
 export const HERE = new URL(".", location.href).href.replace(/\/+$/, "");
-/** หน้านี้ถูกเสิร์ฟจาก relay ที่ออกห้องได้เองหรือไม่: คืน { url, room } หรือ null (ไม่ต้องตั้งค่าอะไรบน PC) */
+/** relay ประจำของหน้าเว็บชุดนี้ กำหนดตอน build ด้วย DROIDWEB_RELAY (ว่าง = ไม่มี) */
+export const DEFAULT_RELAY = relayBase(__DEFAULT_RELAY__);
+/** ขอห้องเองโดยไม่ต้องตั้งค่าอะไร จาก relay ที่เสิร์ฟหน้านี้ → ที่เคยใช้ → ประจำหน้าเว็บ: คืน { url, room } หรือ null */
 export async function selfRelay() {
-  if (!/^https?:/.test(HERE)) return null;
-  try {
-    const j = await (await fetch(HERE + "/health", { signal: AbortSignal.timeout(5000), cache: "no-store" })).json();
-    if (j.app !== "droidweb-relay" || !j.open) return null;
-    const r = await (await fetch(HERE + "/new", { signal: AbortSignal.timeout(8000), cache: "no-store" })).json();
-    return r.room ? { url: HERE, room: r.room } : null;
-  } catch { return null; }
+  const bases = [/^https?:/.test(HERE) ? HERE : "", ...(LAN_PAGE ? [] : [relayCfg.get().url, DEFAULT_RELAY])];
+  for (const url of new Set(bases.filter(Boolean))) {
+    try {
+      const j = await (await fetch(url + "/health", { signal: AbortSignal.timeout(5000), cache: "no-store" })).json();
+      if (j.app !== "droidweb-relay" || !j.open) continue;
+      const r = await (await fetch(url + "/new", { signal: AbortSignal.timeout(8000), cache: "no-store" })).json();
+      if (r.room) return { url, room: r.room };
+    } catch {}
+  }
+  return null;
 }
 const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 /** QR ชี้ไปที่ j/ บนหน้าเว็บสาธารณะเสมอ: แอปลงทะเบียนที่อยู่นี้ไว้ (App Link) และหน้านั้นเปิดแอปให้เอง */

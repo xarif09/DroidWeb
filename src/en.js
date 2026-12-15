@@ -715,6 +715,8 @@ export const DICT = {
   "แอปล่าสุด": "Recent apps",
   "แถบแจ้งเตือน": "Notifications",
   "คลิก = แตะ · คลิกค้าง = แตะค้าง · ลากเมาส์ = ปัด · หมุนลูกกลิ้งเมาส์ = เลื่อนขึ้นลง": "Click = tap · hold = long press · drag = swipe · mouse wheel = scroll",
+  "กำลังสร้าง QR…": "Creating the QR…",
+  "สร้าง QR ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง": "Could not create the QR. Check the internet connection and try again",
   "ตั้งค่า relay ก่อน": "Set up the relay first",
   "ใส่ที่อยู่และรหัสของ relay หนึ่งครั้ง แล้วหน้านี้จะแสดง QR ให้มือถือสแกน": "Enter the relay address and key once, then this page shows a QR for the phone to scan",
   "กำลังเชื่อมต่อกับแอป…": "Connecting to the app…",

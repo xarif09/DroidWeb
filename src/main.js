@@ -1,5 +1,5 @@
 import "./style.css";
-import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, joinHash, helperRelay, selfRelay, HERE, personalLink, parseLink } from "./adb.js";
+import { connectUsb, connectTcp, helperStatus, helperHello, helperPeers, wdStatus, wdInstall, wdPair, scanLan, setHelperCode, LAN_PAGE, Device, webUsbSupported, q, relayCfg, relayBase, relayHealth, relayNewRoom, relayWatch, connectRelay, joinLink, parseJoin, joinHash, helperRelay, selfRelay, DEFAULT_RELAY, HERE, personalLink, parseLink } from "./adb.js";
 import { connectAgent } from "./agent.js";
 import { WebAgent } from "./webagent.js";
 import { ScreenView, canH264 } from "./screenview.js";
@@ -73,6 +73,10 @@ function relayCard() {
   if (IN_APP) return `<div class="card" id="relaycard"><h3>กำลังเชื่อมต่อกับแอป…</h3>
     <p class="muted">ถ้ารอนานเกินไป กด “ตั้งค่า” ด้านบน แล้วดูว่าการจับคู่ไม่ได้หยุดชั่วคราวอยู่</p>
     <div class="row"><button id="rlapp">ลองอีกครั้ง</button></div></div>`;
+  if (!c.room && S.autoPair) return `<div class="card"><h3>จับคู่มือถือ</h3><p class="muted">กำลังสร้าง QR…</p></div>`;
+  // หน้าเว็บที่มี relay ประจำ: ผู้ใช้ไม่ต้องรู้จัก relay เลย ถ้าติดต่อไม่ได้ก็แค่ลองใหม่
+  if (!c.room && DEFAULT_RELAY) return `<div class="card"><h3>จับคู่มือถือ</h3><p>สร้าง QR ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง</p>
+    <div class="row"><button id="rlauto">ลองอีกครั้ง</button></div></div>`;
   if (!c.url || !c.room) return `<div class="card" id="relaycard"><h3>ตั้งค่า relay ก่อน</h3>
     <p>ใส่ที่อยู่และรหัสของ relay หนึ่งครั้ง แล้วหน้านี้จะแสดง QR ให้มือถือสแกน</p>
     <div class="row"><input id="rlu" placeholder="ที่อยู่ relay เช่น https://example.ts.net/droidweb" style="flex:2;min-width:220px" value="${esc(c.url || "")}">
@@ -106,8 +110,21 @@ async function connectApp() {
   if (S.dev) await S.dev.close();
   await onDevice(await connectAgent(c.url, c.room, S.relay?.name), "app");
 }
+/** ขอห้องเองแล้วแสดง QR โดยผู้ใช้ไม่ต้องกรอกอะไร */
+async function autoPair() {
+  if (S.autoPair || S.join || IN_APP || relayCfg.get().room) return;
+  S.autoPair = true;
+  if (!S.dev) go(S.view);
+  const r = await selfRelay();
+  S.autoPair = false;
+  if (r && !relayCfg.get().room) relayCfg.set(r);
+  if (SELF()) $("#warn").innerHTML = "";
+  renderHeader();
+  if (!S.dev) go(S.view);
+}
 function bindRelay() {
   const c = relayCfg.get();
+  if ($("#rlauto")) $("#rlauto").onclick = autoPair;
   if ($("#rlsave")) $("#rlsave").onclick = (e) => guard(async () => {
     const url = relayBase($("#rlu").value), key = $("#rlk").value.trim();
     if (!url || !key) throw new Error("ใส่ที่อยู่ relay และรหัส relay ก่อน");
@@ -1028,5 +1045,5 @@ if (S.join) document.documentElement.classList.add("joining");
 go(S.join ? "join" : location.hash.slice(1) || (LAN_PAGE ? "wifi" : "overview"));
 if (!IN_APP && !S.join) detectLan({ auto: true });
 // หน้านี้ถูกเปิดจาก server ของผู้ใช้เอง (relay): ออก QR ให้ทันทีโดยไม่ต้องตั้งค่าอะไร
-if (!S.join && !relayCfg.get().room) selfRelay().then((r) => { if (r) { relayCfg.set(r); renderHeader(); $("#warn").innerHTML = ""; if (!S.dev) go(S.view); } });
+autoPair();
 window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v && v !== S.view) go(v); });
